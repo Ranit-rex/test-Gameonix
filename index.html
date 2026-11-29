@@ -1999,7 +1999,7 @@ function gameAiSpeakAnswer(text){
  try{synth.speak(utterance);synth.resume()}catch(e){finish();console.warn('Playovia speech playback unavailable',e)}
 }
 function toggleGameAiRecognitionRestart(){if(!gameAiLiveListening)return;const btn=$('gameAiListenBtn');if(btn)btn.classList.add('listening');const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SpeechRecognition)return;const rec=new SpeechRecognition();gameAiLiveRecognition=rec;rec.lang='en-IN';rec.continuous=true;rec.interimResults=true;rec.onresult=event=>{for(let n=event.resultIndex;n<event.results.length;n++){const result=event.results[n];if(!result.isFinal)continue;const spoken=String(result[0]?.transcript||'').trim();if(spoken){$('gameAiGlassStatus').textContent='Question heard · Preparing a game-aware answer…';sendGameAiQuestion(spoken,$('playingTitle')?.textContent||'the current game').catch(e=>{$('gameAiGlassStatus').textContent=e.message})}}};rec.onerror=event=>{if(event.error!=='no-speech'&&event.error!=='aborted')$('gameAiGlassStatus').textContent='Microphone issue: '+event.error};rec.onend=()=>{if(gameAiLiveListening&&!gameAiSpeaking)gameAiLiveRestart=setTimeout(toggleGameAiRecognitionRestart,350);else if(gameAiLiveRecognition===rec)gameAiLiveRecognition=null};try{rec.start()}catch(_){gameAiLiveRecognition=null}}
-function sendGameAiQuestion(question,game){return new Promise((resolve,reject)=>{let attempts=0;const send=()=>{if(playoviaAiBusy){if(++attempts>40){reject(new Error('AI is busy. Please try again.'));return}setTimeout(send,250);return}aiSend('Question about '+game+': '+question+'. Give a concise, actionable game-aware answer.').then(resolve,reject)};send()})}
+function sendGameAiQuestion(question,game){return aiSend('Question about '+game+': '+question+'. Give a concise, actionable game-aware answer.')}
 $('gameAiLiveBtn')?.addEventListener('click',openGameAiGlass);
 $('gameAiGlassClose')?.addEventListener('click',()=>aiClose());
 $('gameAiListenBtn')?.addEventListener('click',toggleGameAiLiveListen);$('gameAiSpeakerBtn')?.addEventListener('click',()=>{gameAiAutoSpeak=!gameAiAutoSpeak;$('gameAiSpeakerBtn').textContent=gameAiAutoSpeak?'🔊 ON':'🔇 OFF';$('gameAiSpeakerBtn').setAttribute('aria-pressed',String(gameAiAutoSpeak));$('gameAiSpeakerBtn').title=gameAiAutoSpeak?'Automatic voice replies on':'Automatic voice replies off';if(!gameAiAutoSpeak&&'speechSynthesis'in window)window.speechSynthesis.cancel()});
@@ -2174,8 +2174,8 @@ function aiClose(){if(!$('gameAiGlass')?.classList.contains('hidden')){stopGameA
 function aiClear(){playoviaAiHistory=[];try{localStorage.removeItem(PLAYOVIA_AI_CHAT_STORAGE)}catch(_){}$('aiMessages').innerHTML='<div class="ai-welcome"><strong>Chat cleared ✨</strong><p>What would you like to explore today?</p></div>'}
 async function aiRequest(payload){if(!PLAYOVIA_AI_ENDPOINT.startsWith('https://'))throw new Error('Playovia AI backend is not configured.');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),40000);try{const response=await fetch(PLAYOVIA_AI_ENDPOINT+'/api/chat',{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:controller.signal});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||('AI server returned HTTP '+response.status+'.'));return data}catch(error){if(error.name==='AbortError')throw new Error('Playovia AI timed out. Please try again.');if(error instanceof TypeError)throw new Error('AI connection blocked. Check the Playovia domain CORS setting and backend status.');throw error}finally{clearTimeout(timer)}}
 let playoviaChatId=(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():('pv-'+Date.now()+'-'+Math.random().toString(36).slice(2));
-async function aiSend(message,options={}){
- const clean=String(message||'').trim();if(!clean||playoviaAiBusy)return;
+async function aiSendNow(message,options={}){
+ const clean=String(message||'').trim();if(!clean)return;
  {const localAction=aiHandleLocalCommand(clean);if(localAction){aiAddBubble(clean,'user',false);playoviaAiHistory.push({role:'user',text:clean},{role:'model',text:localAction});playoviaAiHistory=playoviaAiHistory.slice(-30);aiPersistChat();aiAddBubble(localAction,'assistant');return}}
  aiAddBubble(clean,'user',false);
  $('aiInput').value='';aiSetBusy(true);
@@ -2192,6 +2192,17 @@ async function aiSend(message,options={}){
   /* Provider-ready notices stay hidden in compact gameplay overlay. */
  }catch(err){const safeMessage=String(err.message||'').replace(/Gemini|Groq|OpenRouter|Google|HTTP\s*\d{3}|models\/[^\s]+/gi,'Playovia').slice(0,220);aiAddBubble(safeMessage||'Playovia could not process your message. Please try again.','assistant','error',false)}
  finally{aiSetBusy(false);if(gameAiLiveListening&&$('gameAiGlassStatus'))$('gameAiGlassStatus').textContent='Listening to your microphone · Speak a question (game audio is not captured)'}
+}
+// Serialize every AI request. Voice/live-game prompts wait in line instead of being rejected as "busy".
+const playoviaAiRequestQueue=[];let playoviaAiQueueRunning=false;
+function aiSend(message,options={}){
+ const clean=String(message||'').trim();if(!clean)return Promise.resolve();
+ return new Promise((resolve,reject)=>{playoviaAiRequestQueue.push({message:clean,options,resolve,reject});void drainPlayoviaAiQueue()});
+}
+async function drainPlayoviaAiQueue(){
+ if(playoviaAiQueueRunning)return;playoviaAiQueueRunning=true;
+ try{while(playoviaAiRequestQueue.length){const job=playoviaAiRequestQueue.shift();try{await aiSendNow(job.message,job.options);job.resolve()}catch(error){job.reject(error)}}}
+ finally{playoviaAiQueueRunning=false;if(playoviaAiRequestQueue.length)void drainPlayoviaAiQueue()}
 }
 function syncAiTestModeAccess(){return false}
 function aiEngineModal(open){syncAiTestModeAccess();$('aiEngineModal')?.classList.toggle('hidden',!open)}
