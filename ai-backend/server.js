@@ -1100,14 +1100,20 @@ const server = http.createServer(async (req, res) => {
     }
 
     const hasConfiguredKeys = providerOrder.some(provider => availableSlots(provider).length > 0);
-    const failureCode = errors.some(x => /429|rate.?limit|quota|resource_exhausted|insufficient/i.test(x.detail)) ? 'busy' : 'unavailable';
+    const isRateLimit = detail => /429|rate.?limit|quota|resource_exhausted|insufficient/i.test(detail || '');
+    // Do not show "busy" just because an early provider hit a limit if later
+    // providers failed for a different reason (for example, an invalid model ID).
+    const failureCode = errors.length && errors.every(x => isRateLimit(x.detail)) ? 'busy' : 'unavailable';
+    const modelFailure = errors.some(x => /model.{0,50}(not found|unavailable|does not exist|unsupported)|(?:not found|does not exist|unsupported).{0,50}model|invalid model/i.test(x.detail || ''));
     const failedAssistant = errors.length ? ASSISTANT_NAMES[errors[errors.length - 1].provider] : 'Playovia AI';
     return send(res, hasConfiguredKeys ? 502 : 503, {
       error: !hasConfiguredKeys
         ? 'Playovia AI is not ready yet. Please try again later.'
         : failureCode === 'busy'
           ? failedAssistant + ' is busy right now. Please try again in a moment.'
-          : failedAssistant + ' could not complete this reply. Please try again shortly.'
+          : modelFailure
+            ? 'Playovia AI model configuration needs attention. Please try again later.'
+            : failedAssistant + ' could not complete this reply. Please try again shortly.'
     }, origin);
   } catch (error) {
     const message = error && error.name === 'TimeoutError'
