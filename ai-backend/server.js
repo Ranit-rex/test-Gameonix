@@ -1033,12 +1033,12 @@ const server = http.createServer(async (req, res) => {
     const requestedModel = clientApp === 'castdoo' ? '' : String(input.model || '').trim();
     const allowed = ['auto', 'gemini', 'groq', 'openrouter'];
     if (!allowed.includes(requested)) return send(res, 400, { error: 'Please choose a valid Playovia AI mode.' }, origin);
-    if (image && requested !== 'gemini') return send(res, 400, { error: 'Screenshot analysis currently requires Playovia GO.' }, origin);
+    if (image && requested !== 'gemini' && clientApp !== 'castdoo') return send(res, 400, { error: 'Screenshot analysis currently requires Playovia GO.' }, origin);
     const keySlotRaw = String(input.keySlot ?? 'auto');
     if (requestedModel && (requested === 'auto' || keySlotRaw === 'auto' || requestedModel.length > 200 || !/^[a-zA-Z0-9._:/-]+$/.test(requestedModel))) return send(res, 400, { error: 'A custom model requires one exact provider key selection.' }, origin);
     const providerAuto = requested !== 'auto' && keySlotRaw === 'auto';
-    const fixedSlot = providerAuto ? null : Number(keySlotRaw || 1);
-    if (!providerAuto && (!Number.isInteger(fixedSlot) || fixedSlot < 1 || fixedSlot > (requested === 'groq' ? 10 : 3))) {
+    const fixedSlot = (providerAuto || requested === 'auto') ? null : Number(keySlotRaw || 1);
+    if (requested !== 'auto' && !providerAuto && (!Number.isInteger(fixedSlot) || fixedSlot < 1 || fixedSlot > (requested === 'groq' ? 10 : 3))) {
       return send(res, 400, { error: 'Playovia could not use that key selection. Please choose another mode.' }, origin);
     }
 
@@ -1048,7 +1048,7 @@ const server = http.createServer(async (req, res) => {
     const providerOrder = image ? ['gemini'] : (requested === 'auto' ? smartOrder : [requested]);
     const pinned = chatId ? chatKeyRoutes.get(chatId) : null;
     const routes = [];
-    if (pinned && (requested === 'auto' || providerAuto) && providerOrder.includes(pinned.provider) && getProviderKey(pinned.provider, pinned.slot)) {
+    if (pinned && clientApp !== 'castdoo' && (requested === 'auto' || providerAuto) && providerOrder.includes(pinned.provider) && getProviderKey(pinned.provider, pinned.slot)) {
       routes.push({ provider: pinned.provider, slot: pinned.slot });
     }
     for (const provider of providerOrder) {
