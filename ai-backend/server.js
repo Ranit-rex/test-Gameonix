@@ -1033,7 +1033,7 @@ const server = http.createServer(async (req, res) => {
     const requestedModel = clientApp === 'castdoo' ? '' : String(input.model || '').trim();
     const allowed = ['auto', 'gemini', 'groq', 'openrouter'];
     if (!allowed.includes(requested)) return send(res, 400, { error: 'Please choose a valid Playovia AI mode.' }, origin);
-    if (image && requested !== 'gemini') return send(res, 400, { error: 'Screenshot analysis currently requires Playovia GO.' }, origin);
+    if (image && requested !== 'gemini' && clientApp !== 'castdoo') return send(res, 400, { error: 'Screenshot analysis currently requires Playovia GO.' }, origin);
     const keySlotRaw = String(input.keySlot ?? 'auto');
     if (requestedModel && (requested === 'auto' || keySlotRaw === 'auto' || requestedModel.length > 200 || !/^[a-zA-Z0-9._:/-]+$/.test(requestedModel))) return send(res, 400, { error: 'A custom model requires one exact provider key selection.' }, origin);
     const providerAuto = requested !== 'auto' && keySlotRaw === 'auto';
@@ -1046,11 +1046,9 @@ const server = http.createServer(async (req, res) => {
     cleanExpiredChatRoutes();
     const smartOrder = ['groq', 'openrouter', 'gemini'];
     const providerOrder = image ? ['gemini'] : (requested === 'auto' ? smartOrder : [requested]);
-    const pinned = chatId ? chatKeyRoutes.get(chatId) : null;
+    // Keep the built-in assistant's failover order deterministic on every turn:
+    // Groq -> OpenRouter (MTO v2) -> Gemini. Image understanding uses Gemini.
     const routes = [];
-    if (pinned && (requested === 'auto' || providerAuto) && providerOrder.includes(pinned.provider) && getProviderKey(pinned.provider, pinned.slot)) {
-      routes.push({ provider: pinned.provider, slot: pinned.slot });
-    }
     for (const provider of providerOrder) {
       let slots;
       if (!providerAuto && requested !== 'auto') slots = [fixedSlot];
