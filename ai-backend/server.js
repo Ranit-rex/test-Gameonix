@@ -55,6 +55,58 @@ function rateLimited(ip, limit = 20) {
 
 // CastDoo mobile requests receive an additional per-install budget. The ID is
 // hashed before storage; the raw Android ID is never written to usage records.
+let castDooAiQuotaDatabase = null;
+function getCastDooAiQuotaDatabase() {
+  if (castDooAiQuotaDatabase) return castDooAiQuotaDatabase;
+  const raw = String(process.env.FIREBASE_SERVICE_ACCOUNT_JSON || process.env.FIREBASE_SERVICE_ACCOUNT_PLAY_HUB_688E || '').trim();
+  if (!raw) return null;
+  try {
+    const admin = require('firebase-admin');
+    const serviceAccount = JSON.parse(raw);
+    const app = admin.apps.length ? admin.app() : admin.initializeApp({ credential: admin.credential.cert(serviceAccount) });
+    castDooAiQuotaDatabase = admin.firestore(app);
+    return castDooAiQuotaDatabase;
+  } catch (error) {
+    console.warn('[Playovia AI] Persistent CastDoo quota storage is unavailable; using process-local limits.');
+    return null;
+  }
+}
+
+async function reserveCastDooAiQuota(deviceId, ip, requestId) {
+  const db = getCastDooAiQuotaDatabase();
+  if (!db) return castDooAiLimit(deviceId, ip, requestId);
+  const device = String(deviceId || '').trim().slice(0, 128) || ('ip:' + ip);
+  const fingerprint = crypto.createHash('sha256').update(device).digest('hex');
+  const day = new Date().toISOString().slice(0, 10);
+  const minuteBucket = Math.floor(Date.now() / 60_000);
+  const now = Date.now();
+  try {
+    return await db.runTransaction(async transaction => {
+      const ref = db.collection('castDooAiUsage').doc(fingerprint);
+      const snapshot = await transaction.get(ref);
+      const data = snapshot.exists ? snapshot.data() : {};
+      const recentRequestIds = Array.isArray(data.recentRequestIds) ? data.recentRequestIds : [];
+      if (recentRequestIds.includes(requestId)) return { duplicate: true };
+      const minuteCount = Number(data.minuteBucket) === minuteBucket ? Number(data.minuteCount || 0) : 0;
+      const dayCount = data.day === day ? Number(data.dayCount || 0) : 0;
+      if (minuteCount >= 6) return { limited: true, retryAfter: 60 - (now % 60_000) / 1000, scope: 'minute' };
+      if (dayCount >= 40) return { limited: true, retryAfter: 0, scope: 'day' };
+      transaction.set(ref, {
+        day,
+        dayCount: dayCount + 1,
+        minuteBucket,
+        minuteCount: minuteCount + 1,
+        recentRequestIds: [...recentRequestIds.slice(-19), requestId],
+        updatedAt: new Date(now).toISOString()
+      }, { merge: true });
+      return { limited: false, persistent: true };
+    });
+  } catch (error) {
+    console.warn('[Playovia AI] Persistent CastDoo quota check failed; using process-local limits.');
+    return castDooAiLimit(deviceId, ip, requestId);
+  }
+}
+
 function castDooAiLimit(deviceId, ip, requestId) {
   const now = Date.now();
   const device = String(deviceId || '').trim().slice(0, 128) || ('ip:' + ip);
@@ -950,7 +1002,7 @@ const server = http.createServer(async (req, res) => {
       if (!deviceId || !/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)) {
         return send(res, 400, { error: 'CastDoo device identity is missing. Update the app and try again.' }, origin);
       }
-      const limit = castDooAiLimit(deviceId, ip, requestId);
+      const limit = await reserveCastDooAiQuota(deviceId, ip, requestId);
       if (limit.duplicate) return send(res, 409, { error: 'This message was already submitted. Start a new message if you still need a reply.' }, origin);
       if (limit.limited) {
         return send(res, 429, {
