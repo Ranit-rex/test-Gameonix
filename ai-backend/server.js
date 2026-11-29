@@ -1027,10 +1027,10 @@ const server = http.createServer(async (req, res) => {
       ? baseSystem + ' You are also the expert CastDoo streaming-studio assistant. Help with live streaming, recording, scenes, overlays, audio, bitrate, network troubleshooting, and app settings. Keep answers short, safe, and specific to the supplied CastDoo context. Never claim to control the device or start/stop a broadcast. CastDoo context: ' + clientContext
       : baseSystem;
 
-    // CastDoo always uses Playovia's server-controlled Smart Auto routing.
-    // Client-side patches cannot pin the built-in assistant to a specific provider/model.
-    const requested = clientApp === 'castdoo' ? 'auto' : String(input.provider || 'auto').toLowerCase();
-    const requestedModel = clientApp === 'castdoo' ? '' : String(input.model || '').trim();
+    // CastDoo defaults to server-controlled Smart Auto, but may request an exact
+    // provider/key slot from its compact model selector. Provider secrets stay server-side.
+    const requested = String(input.provider || 'auto').toLowerCase();
+    const requestedModel = String(input.model || '').trim();
     const allowed = ['auto', 'gemini', 'groq', 'openrouter'];
     if (!allowed.includes(requested)) return send(res, 400, { error: 'Please choose a valid Playovia AI mode.' }, origin);
     if (image && requested !== 'gemini' && clientApp !== 'castdoo') return send(res, 400, { error: 'Screenshot analysis currently requires Playovia GO.' }, origin);
@@ -1053,7 +1053,7 @@ const server = http.createServer(async (req, res) => {
     }
     for (const provider of providerOrder) {
       let slots;
-      if (!providerAuto && requested !== 'auto') slots = [fixedSlot];
+      if (!image && !providerAuto && requested !== 'auto') slots = [fixedSlot];
       else slots = orderSlotsByLoad(provider, availableSlots(provider));
       for (const slot of slots) {
         if (!routes.some(route => route.provider === provider && route.slot === slot)) routes.push({ provider, slot });
