@@ -995,6 +995,8 @@ const server = http.createServer(async (req, res) => {
       if (Buffer.byteLength(raw) > MAX_BODY_BYTES) return send(res, 413, { error: 'Request is too large.' }, origin);
     }
     const input = JSON.parse(raw || '{}');
+    const message = String(input.message || '').trim().slice(0, MAX_MESSAGE_CHARS);
+    if (!message) return send(res, 400, { error: 'Please enter a message.' }, origin);
     const clientApp = String(input.clientApp || '').toLowerCase();
     if (clientApp === 'castdoo') {
       const deviceId = String(input.deviceId || '').trim().slice(0, 128);
@@ -1013,9 +1015,6 @@ const server = http.createServer(async (req, res) => {
         }, origin);
       }
     }
-    const message = String(input.message || '').trim().slice(0, MAX_MESSAGE_CHARS);
-    if (!message) return send(res, 400, { error: 'Please enter a message.' }, origin);
-
     const history = Array.isArray(input.history) ? input.history.slice(-6) : [];
     const games = Array.isArray(input.games) ? input.games.slice(0, 20) : [];
     const selectedGame = input.siteContext && input.siteContext.activeGame ? input.siteContext.activeGame : null;
