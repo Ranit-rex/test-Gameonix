@@ -37,6 +37,16 @@ Optional model variables:
 
 After deploy, test `https://YOUR-SERVICE.onrender.com/health`.
 
+## CastDoo Android integration
+
+CastDoo uses the same Playovia Smart Auto chat route through a Cloudflare gateway. The Android APK contains no Playovia provider API keys; provider keys remain in Render environment variables.
+
+CastDoo requests identify themselves with `clientApp: "castdoo"`, a device identifier, and a unique request ID. The backend applies an additional **6 requests/minute and 40 requests/day per device**, alongside the existing IP-based limit. Device identifiers are SHA-256 hashed before storage. Duplicate request IDs are rejected before provider calls.
+
+For quotas that survive Render restarts and scale across instances, configure the existing Firebase service-account secret as either `FIREBASE_SERVICE_ACCOUNT_JSON` or `FIREBASE_SERVICE_ACCOUNT_PLAY_HUB_688E`. Usage is stored in Firestore collection `castDooAiUsage`; if neither secret exists, the backend falls back to process-local limits until the credential is configured.
+
+Custom provider keys entered inside CastDoo are stored locally with Android Keystore encryption and sent directly to the provider selected by the user. They are not sent to Playovia's backend.
+
 ## Discord website control integration
 
 The Discord bot uses the private backend routes below. The Firebase Admin credential must stay in Render and must never be committed to GitHub or pasted into Discord.
