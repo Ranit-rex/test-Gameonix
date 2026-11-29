@@ -1045,7 +1045,12 @@ const server = http.createServer(async (req, res) => {
     const chatId = String(input.chatId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100);
     cleanExpiredChatRoutes();
     const smartOrder = ['groq', 'openrouter', 'gemini'];
-    const providerOrder = image ? ['gemini'] : (requested === 'auto' ? smartOrder : [requested]);
+    // Keep the selected provider/key first, but automatically fail over to its
+    // other configured keys and then the remaining providers if it is throttled.
+    // A custom model is provider-specific, so do not silently switch providers.
+    const providerOrder = image ? ['gemini'] : (requested === 'auto'
+      ? smartOrder
+      : (requestedModel ? [requested] : [requested, ...smartOrder.filter(name => name !== requested)]));
     const pinned = chatId ? chatKeyRoutes.get(chatId) : null;
     const routes = [];
     if (pinned && clientApp !== 'castdoo' && (requested === 'auto' || providerAuto) && providerOrder.includes(pinned.provider) && getProviderKey(pinned.provider, pinned.slot)) {
@@ -1053,8 +1058,15 @@ const server = http.createServer(async (req, res) => {
     }
     for (const provider of providerOrder) {
       let slots;
-      if (!image && !providerAuto && requested !== 'auto') slots = [fixedSlot];
-      else slots = orderSlotsByLoad(provider, availableSlots(provider));
+      if (image) {
+        slots = orderSlotsByLoad(provider, availableSlots(provider));
+      } else if (provider === requested && !providerAuto && requested !== 'auto') {
+        const available = availableSlots(provider);
+        slots = [fixedSlot, ...orderSlotsByLoad(provider, available.filter(slot => slot !== fixedSlot))]
+          .filter((slot, index, all) => available.includes(slot) && all.indexOf(slot) === index);
+      } else {
+        slots = orderSlotsByLoad(provider, availableSlots(provider));
+      }
       for (const slot of slots) {
         if (!routes.some(route => route.provider === provider && route.slot === slot)) routes.push({ provider, slot });
       }
