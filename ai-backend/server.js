@@ -1037,8 +1037,8 @@ const server = http.createServer(async (req, res) => {
     const keySlotRaw = String(input.keySlot ?? 'auto');
     if (requestedModel && (requested === 'auto' || keySlotRaw === 'auto' || requestedModel.length > 200 || !/^[a-zA-Z0-9._:/-]+$/.test(requestedModel))) return send(res, 400, { error: 'A custom model requires one exact provider key selection.' }, origin);
     const providerAuto = requested !== 'auto' && keySlotRaw === 'auto';
-    const fixedSlot = providerAuto ? null : Number(keySlotRaw || 1);
-    if (!providerAuto && (!Number.isInteger(fixedSlot) || fixedSlot < 1 || fixedSlot > (requested === 'groq' ? 10 : 3))) {
+    const fixedSlot = (providerAuto || requested === 'auto') ? null : Number(keySlotRaw || 1);
+    if (requested !== 'auto' && !providerAuto && (!Number.isInteger(fixedSlot) || fixedSlot < 1 || fixedSlot > (requested === 'groq' ? 10 : 3))) {
       return send(res, 400, { error: 'Playovia could not use that key selection. Please choose another mode.' }, origin);
     }
 
