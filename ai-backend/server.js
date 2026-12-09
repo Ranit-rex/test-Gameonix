@@ -1001,7 +1001,7 @@ const server = http.createServer(async (req, res) => {
     // The private CastDoo AI Lab is restricted to the verified Playovia admin accounts.
     // Ordinary CastDoo app requests keep their existing public app flow and device quotas.
     if (clientApp === 'castdoo-ai-lab') {
-      const adminToken = String(req.headers.authorization || '').replace(/^Bearer\\s+/i, '');
+      const adminToken = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
       if (!(await verifyAdminToken(adminToken))) return send(res, 403, { error: 'Admin access required for CastDoo AI Lab.' }, origin);
     }
     if (clientApp === 'castdoo') {
