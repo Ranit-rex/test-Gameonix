@@ -1,0 +1,16 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.castdoo.app",
+      "sha256_cert_fingerprints": [
+        "44:E9:B5:16:1F:EC:64:8B:47:43:F8:DE:A1:7F:EB:D5:95:D2:6F:E8:06:85:63:4C:F9:EC:47:FC:E5:85:04:5E",
+        "BF:47:04:E5:50:31:07:7C:8A:C5:8B:E0:B2:5F:FD:50:17:E4:9E:BF:82:DB:25:D3:55:35:73:04:C0:92:1A:AE",
+        "55:1A:A0:BA:A5:CD:31:7C:0E:1C:E8:25:D0:80:65:57:BE:E0:7F:C6:64:69:73:F2:6E:07:59:A6:A9:6B:B7:EC"
+      ]
+    }
+  }
+]
