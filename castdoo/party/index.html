@@ -30,6 +30,6 @@ a{display:block;text-align:center;text-decoration:none;font-weight:700;border-ra
 const params=new URLSearchParams(location.search);
 const code=(params.get("code")||"").trim();
 if(!/^[0-9]{6,7}$/.test(code)){document.getElementById("room-code").textContent="Invalid code";document.getElementById("open-app").hidden=true;}
-else{document.getElementById("room-code").textContent=code;document.getElementById("open-app").href=location.href;}
+else{document.getElementById("room-code").textContent=code;document.getElementById("open-app").href="castdoo://studio/party/"+encodeURIComponent(code);}
 </script>
 </body></html>
