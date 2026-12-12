@@ -118,7 +118,7 @@
   }
   function inviteModal(){
     openModal("Join with an invite",'<input class="modal-field" name="code" maxlength="16" placeholder="Enter invite code" required>',"Join server",async fd=>{
-      const d=await api("join_invite",{code:String(fd.get("code")||"").trim().toUpperCase()});await loadServers();await openServer(d.server_id);
+      let code=String(fd.get("code")||"").trim();try{if(code.includes("://"))code=new URL(code).searchParams.get("invite")||code;}catch(_){}const d=await api("join_invite",{code:code.toUpperCase()});await loadServers();await openServer(d.server_id);
     });
   }
   function settingsModal(){
@@ -127,7 +127,7 @@
     openModal("Server settings",body,"Save changes",async fd=>{await api("update_server",{server_id:state.server.id,name:String(fd.get("name")||"").trim(),description:String(fd.get("description")||"").trim()});await openServer(state.server.id);});
     $("#activeModal").querySelectorAll("[data-settings-action]").forEach(btn=>btn.addEventListener("click",async()=>{
       const action=btn.dataset.settingsAction;try{
-        if(action==="invite"){const d=await api("create_invite",{server_id:state.server.id});const code=d.invite.code;await navigator.clipboard?.writeText(code);$("#modalError").textContent="Invite code "+code+" copied.";}
+        if(action==="invite"){const d=await api("create_invite",{server_id:state.server.id});const code=d.invite.code;const link=location.origin+location.pathname+"?invite="+encodeURIComponent(code);await navigator.clipboard?.writeText(link);$("#modalError").textContent="Invite link copied: "+code;}
         if(action==="category"){const name=prompt("Category name");if(name){await api("create_category",{server_id:state.server.id,name});await openServer(state.server.id);$("#modalRoot").innerHTML="";}}
         if(action==="role"){const name=prompt("Role name");if(name){await api("create_role",{server_id:state.server.id,name,permissions:["View channels","Send messages"]});$("#modalError").textContent="Role created."}}
         if(action==="leave"){if(!confirm("Leave this server?"))return;await api("leave_server",{server_id:state.server.id});$("#modalRoot").innerHTML="";await loadServers();showDiscover();}
@@ -180,7 +180,7 @@
         state.user=user;
         if(!user){stopPoll();$("#serverApp").classList.add("hidden");$("#authGate").classList.remove("hidden");gateStatus("Sign in with your Playovia Google account to continue.");return;}
         showApp();await loadServers();
-        const invite=new URLSearchParams(location.search).get("invite");
+        const params=new URLSearchParams(location.search);const invite=params.get("invite")||params.get("serverInvite");
         if(invite){try{const d=await api("join_invite",{code:invite});history.replaceState({},"",location.pathname);await loadServers();await openServer(d.server_id);}catch(e){messageStatus(e.message,true);}}
       });
       $("#signInButton").addEventListener("click",signIn);
