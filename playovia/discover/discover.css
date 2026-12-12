@@ -164,3 +164,6 @@ html,body{width:100%!important;height:100%!important;min-height:100%!important;m
 /* Keep the server rail interactive above the drawer backdrop. */
 #serverApp.drawer-open .server-rail{z-index:12!important;pointer-events:auto!important}
 #serverApp.drawer-open .rail-add{position:relative;z-index:13!important;pointer-events:auto!important}
+
+/* Keep the signed-out gate visible: the full-screen app shell must respect .hidden. */
+#serverApp.server-app.hidden{display:none!important}
