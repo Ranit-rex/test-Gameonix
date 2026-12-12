@@ -3,7 +3,7 @@
   const API_KEY = "sb_publishable_E0oh5JkKpt69FrB4_1V_AQ_9uXgOgVr";
   const FIREBASE_CONFIG = {apiKey:"AIzaSyB_pZ9WfVSx2XHuDeSZ7VrwEr-Pz_m_2QM",authDomain:"play-hub-688e8.firebaseapp.com",databaseURL:"https://play-hub-688e8-default-rtdb.asia-southeast1.firebasedatabase.app",projectId:"play-hub-688e8",storageBucket:"play-hub-688e8.firebasestorage.app",messagingSenderId:"195222206861",appId:"1:195222206861:web:828a8cf16991f982a925c4"};
   const $ = s => document.querySelector(s);
-  const state = {auth:null,user:null,servers:[],joined:[],server:null,channels:[],categories:[],roles:[],channel:null,messages:[],members:[],poll:null,memberPoll:null,loading:false,search:"",modalBusy:false};
+  const state = {auth:null,user:null,playoviaUsername:"",servers:[],joined:[],server:null,channels:[],categories:[],roles:[],channel:null,messages:[],members:[],poll:null,memberPoll:null,loading:false,search:"",modalBusy:false};
   const esc = v => String(v ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const initials = v => (String(v||"C").trim().slice(0,1)||"C").toUpperCase();
   const joined = id => state.joined.some(s=>s.id===id);
@@ -20,7 +20,7 @@
   function stopPoll(){if(state.poll){clearInterval(state.poll);state.poll=null;}if(state.memberPoll){clearInterval(state.memberPoll);state.memberPoll=null;}}
   function showApp(){
     $("#authGate").classList.add("hidden");$("#serverApp").classList.remove("hidden");
-    $("#userDisplayName").textContent=state.user.displayName||"Player";
+    $("#userDisplayName").textContent=state.playoviaUsername||state.user.displayName||"Player";
     const avatar=$("#userAvatar");if(state.user.photoURL){avatar.src=state.user.photoURL;avatar.hidden=false;}else{avatar.removeAttribute("src");avatar.hidden=true;}
   }
   async function signIn(){
@@ -193,6 +193,7 @@
       state.auth.onAuthStateChanged(async user=>{
         state.user=user;
         if(!user){stopPoll();$("#serverApp").classList.add("hidden");$("#authGate").classList.remove("hidden");gateStatus("Sign in with your Playovia Google account to continue.");return;}
+        try{const profileSnap=await firebase.firestore().collection("users").doc(user.uid).get();const profileData=profileSnap.exists?(profileSnap.data()||{}):{};state.playoviaUsername=String(profileData.username||"").trim().slice(0,24);if(/^[a-zA-Z0-9_.]{3,24}$/.test(state.playoviaUsername))await api("sync_profile",{username:state.playoviaUsername});}catch(profileError){console.warn("Discovery profile sync:",profileError);}
         showApp();await loadServers();
         const params=new URLSearchParams(location.search);const invite=params.get("invite")||params.get("serverInvite");
         if(invite){try{const d=await api("join_invite",{code:invite});history.replaceState({},"",location.pathname);await loadServers();await openServer(d.server_id);}catch(e){messageStatus(e.message,true);}}
