@@ -28,8 +28,12 @@
     catch(e){gateStatus((e.code?e.code+": ":"")+e.message,true);}
   }
   async function loadServers(){
-    try{const d=await api("list_servers");state.servers=d.servers||[];state.joined=d.joined||[];renderRail();renderServerList();renderDiscoverCards();}
-    catch(e){messageStatus(e.message,true);}
+    try{
+      const d=await api("list_servers");
+      state.servers=Array.isArray(d.servers)?d.servers:[];
+      state.joined=Array.isArray(d.joined)?d.joined.filter(s=>s&&s.id):[];
+      renderRail();renderServerList();renderDiscoverCards();
+    }catch(e){messageStatus(e.message,true);}
   }
   function allServers(){const map=new Map();state.joined.forEach(s=>map.set(s.id,s));state.servers.forEach(s=>{if(!map.has(s.id))map.set(s.id,s);});return [...map.values()];}
   function renderRail(){
@@ -55,7 +59,14 @@
     stopPoll();state.channel=null;state.messages=[];state.server=null;$("#discoverView").classList.add("hidden");$("#serverView").classList.remove("hidden");$("#headerTitle").textContent="Loading server…";$("#headerSubtitle").textContent="";$("#channelNavigation").classList.remove("hidden");$("#channelNavigation").innerHTML='<p class="inline-status">Loading channels…</p>';
     $("#serverWelcome").classList.add("hidden");$("#channelPrompt").classList.remove("hidden");$("#chatView").classList.add("hidden");
     try{
-      const d=await api("get_server",{server_id:id});state.server=d.server;state.channels=d.channels||[];state.categories=d.categories||[];state.roles=d.roles||[];
+      const d=await api("get_server",{server_id:id});
+      if(!d.server||d.server.id!==id)throw new Error("SERVER_NOT_FOUND");
+      state.server=d.server;
+      state.channels=Array.isArray(d.channels)?d.channels:[];
+      state.categories=Array.isArray(d.categories)?d.categories:[];
+      state.roles=Array.isArray(d.roles)?d.roles:[];
+      state.joined=state.joined.filter(s=>s&&s.id!==id||d.is_member);
+      if(d.is_member&&!state.joined.some(s=>s.id===id))state.joined.push(d.server);
       $("#headerTitle").textContent=state.server.name;$("#headerSubtitle").textContent=Number(state.server.member_count||0)+" members";
       $("#serverWelcomeMark").textContent=initials(state.server.name);$("#serverWelcomeName").textContent=state.server.name;$("#serverWelcomeDescription").textContent=state.server.description||"A CastDoo community.";
       $("#joinServerButton").classList.toggle("hidden",!!d.is_member);
@@ -64,25 +75,36 @@
       $("#membersButton").hidden=!d.is_member;$("#settingsButton").hidden=!d.is_member;
       renderRail();renderServerList();renderChannels(!!d.is_member);
       if(!d.is_member){$("#channelPrompt").classList.add("hidden");}
-    }catch(e){messageStatus(e.message,true);showDiscover();}
+    }catch(e){
+      const code=String(e.message||"");
+      if(code==="SERVER_NOT_FOUND"){
+        state.servers=state.servers.filter(s=>s.id!==id);
+        state.joined=state.joined.filter(s=>s.id!==id);
+        renderRail();renderServerList();renderDiscoverCards();
+        messageStatus("This server no longer exists or is unavailable. The stale server entry was removed.",true);
+      }else messageStatus(code||"Could not open this server.",true);
+      showDiscover();
+    }
   }
   function renderChannels(isMember){
     const nav=$("#channelNavigation");
-    const cats=state.categories.length?state.categories:[{id:"__uncategorized",name:"CHANNELS"}];
+    const categories=[...state.categories].sort((a,b)=>(a.position||0)-(b.position||0));
+    const channels=[...state.channels].sort((a,b)=>(a.position||0)-(b.position||0));
     let html='<div class="channel-server-title"><strong>'+esc(state.server.name)+'</strong><button data-action="server-settings" title="Server settings">⋯</button></div>';
     const rendered=new Set();
-    cats.forEach(cat=>{
-      const channels=state.channels.filter(ch=>cat.id==="__uncategorized"?!ch.category_id:ch.category_id===cat.id);
-      if(!channels.length)return;
-      channels.forEach(ch=>rendered.add(ch.id));
-      html+='<div class="category-label"><span>'+esc(cat.name)+'</span>'+(isMember?'<button data-add-channel="'+esc(cat.id==="__uncategorized"?"":cat.id)+'" title="Add channel">＋</button>':'')+'</div>';
-      html+=channels.map(ch=>'<button class="channel-item '+(state.channel?.id===ch.id?"active":"")+'" data-channel="'+esc(ch.id)+'" '+(!isMember?"disabled":"")+'><span class="hash">#</span><span>'+esc(ch.name)+'</span></button>').join("");
+    categories.forEach(cat=>{
+      const grouped=channels.filter(ch=>String(ch.category_id||"")===String(cat.id));
+      if(!grouped.length)return;
+      grouped.forEach(ch=>rendered.add(ch.id));
+      html+='<div class="category-label"><span>'+esc(cat.name)+'</span>'+(isMember?'<button data-add-channel="'+esc(cat.id)+'" title="Add channel">＋</button>':'')+'</div>';
+      html+=grouped.map(ch=>'<button class="channel-item '+(state.channel?.id===ch.id?"active":"")+'" data-channel="'+esc(ch.id)+'" '+(!isMember?"disabled":"")+'><span class="hash">#</span><span>'+esc(ch.name)+'</span></button>').join("");
     });
-    const orphaned=state.channels.filter(ch=>!rendered.has(ch.id));
-    if(orphaned.length){
-      html+='<div class="category-label"><span>OTHER CHANNELS</span>'+(isMember?'<button data-add-channel="" title="Add channel">＋</button>':'')+'</div>';
-      html+=orphaned.map(ch=>'<button class="channel-item '+(state.channel?.id===ch.id?"active":"")+'" data-channel="'+esc(ch.id)+'" '+(!isMember?"disabled":"")+'><span class="hash">#</span><span>'+esc(ch.name)+'</span></button>').join("");
+    const ungrouped=channels.filter(ch=>!rendered.has(ch.id));
+    if(ungrouped.length){
+      html+='<div class="category-label"><span>'+(categories.length?"OTHER CHANNELS":"CHANNELS")+'</span>'+(isMember?'<button data-add-channel="" title="Add channel">＋</button>':'')+'</div>';
+      html+=ungrouped.map(ch=>'<button class="channel-item '+(state.channel?.id===ch.id?"active":"")+'" data-channel="'+esc(ch.id)+'" '+(!isMember?"disabled":"")+'><span class="hash">#</span><span>'+esc(ch.name)+'</span></button>').join("");
     }
+    if(!channels.length)html+='<p class="inline-status" style="padding:10px 12px">No channels have been created in this server yet.</p>';
     if(isMember)html+='<div class="category-label"><span>SERVER TOOLS</span><button data-action="add-category" title="Add category">＋</button></div>';
     nav.innerHTML=html;
   }
