@@ -124,3 +124,39 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline-color:#7865C9}
  .main-header{height:62px;flex-basis:62px}
 }
 @media(prefers-reduced-motion:reduce){.server-rail,.channel-sidebar,.drawer-backdrop{transition:none!important}}
+
+
+/* Mobile viewport and host-page style isolation */
+html,body{width:100%!important;height:100%!important;min-height:100%!important;margin:0!important;padding:0!important;overflow:hidden!important}
+#serverApp.server-app{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;height:100dvh!important;min-height:100vh!important;min-height:100dvh!important;margin:0!important;padding:0!important;max-width:none!important;overflow:hidden!important;z-index:1000!important;display:block!important}
+#serverApp .main-panel{position:absolute!important;inset:0!important;width:auto!important;height:100%!important;min-width:0!important;min-height:0!important;max-width:none!important;margin:0!important;padding:0!important;border:0!important;display:flex!important;flex-direction:column!important}
+#serverApp .main-header{width:100%;min-width:0;flex:0 0 62px;height:62px;margin:0;padding:0 14px}
+#serverApp .discover-view,#serverApp .server-view{display:block;width:100%;max-width:none;min-width:0;min-height:0;flex:1 1 auto;margin:0;padding:24px 20px 36px;overflow-x:hidden;overflow-y:auto}
+#serverApp .welcome-block{display:block;width:100%;max-width:690px;min-width:0;margin:0 auto;padding:18px 0 28px}
+#serverApp .welcome-block .eyebrow,#serverApp .server-welcome .eyebrow{display:block;margin:0 0 10px;padding:0;font-size:10px;line-height:1.4;letter-spacing:.16em}
+#serverApp .welcome-block h1,#serverApp .server-welcome h1{display:block;width:100%;max-width:100%;margin:0;font-size:clamp(30px,7vw,46px);line-height:1.12;letter-spacing:-.045em;white-space:normal;word-break:normal;overflow-wrap:normal}
+#serverApp .welcome-block>p:not(.eyebrow),#serverApp .server-welcome>p:not(.eyebrow){display:block;width:100%;max-width:570px;margin:12px 0 18px;font-size:13px;line-height:1.7}
+#serverApp .content-heading{width:100%;min-width:0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:12px 0 14px}
+#serverApp .server-grid{width:100%;min-width:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:12px}
+#serverApp .server-card{width:100%;min-width:0}
+#serverApp .server-card h3,#serverApp .server-card p{overflow-wrap:anywhere;word-break:normal}
+#serverApp .primary-button,#serverApp .secondary-button{max-width:100%;white-space:normal;line-height:1.35}
+#serverApp .main-header h1,#serverApp .main-header h2,#serverApp .main-header p{margin-top:0;margin-bottom:0}
+#serverApp .main-panel h1,#serverApp .main-panel h2,#serverApp .main-panel h3{font-family:inherit}
+@media(max-width:800px){
+ #serverApp .server-rail{width:54px!important}
+ #serverApp .channel-sidebar{left:54px!important;width:min(246px,calc(100vw - 54px))!important;max-width:calc(100vw - 54px)!important}
+ #serverApp .main-panel{left:0!important;right:0!important}
+ #serverApp .discover-view,#serverApp .server-view{padding:20px 18px 32px}
+ #serverApp .welcome-block{padding-top:14px}
+ #serverApp .server-grid{grid-template-columns:minmax(0,1fr)}
+ #serverApp .top-search{width:min(42vw,180px)}
+ #serverApp .header-context{flex:1;min-width:0}
+ #serverApp .header-context>div{min-width:0}
+ #serverApp .header-context strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+@media(max-width:380px){
+ #serverApp .main-header{gap:8px;padding:0 10px}
+ #serverApp .top-search{width:112px}
+ #serverApp .discover-view,#serverApp .server-view{padding-right:14px;padding-left:14px}
+}
