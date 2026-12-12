@@ -6,7 +6,7 @@
     firebase: {apiKey:"AIzaSyB_pZ9WfVSx2XHuDeSZ7VrwEr-Pz_m_2QM",authDomain:"play-hub-688e8.firebaseapp.com",databaseURL:"https://play-hub-688e8-default-rtdb.asia-southeast1.firebasedatabase.app",projectId:"play-hub-688e8",storageBucket:"play-hub-688e8.firebasestorage.app",messagingSenderId:"195222206861",appId:"1:195222206861:web:828a8cf16991f982a925c4"}
   };
   const $ = (selector, root=document) => root.querySelector(selector);
-  const state = {auth:null,user:null,servers:[],joined:[],activeServer:null,channels:[],categories:[],activeChannel:null,messages:[],poll:null,search:"",loading:false};
+  const state = {auth:null,user:null,servers:[],joined:[],activeServer:null,channels:[],categories:[],roles:[],activeChannel:null,messages:[],poll:null,search:"",loading:false,profileName:""};
   const safe = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
   const initial = value => (String(value || "P").trim()[0] || "P").toUpperCase();
   const isJoined = id => state.joined.some(server => server.id === id);
@@ -62,6 +62,7 @@
       state.servers=Array.isArray(data.servers)?data.servers:[];
       state.joined=Array.isArray(data.joined)?data.joined.filter(Boolean):[];
       renderServers();renderCommunityCards();
+      status("#registry-status","NEON REGISTRY · SYNCED");
       status("#explore-message",state.servers.length?"":"No public communities are available yet.");
     } catch(error) {status("#explore-message",error.message,true);$("#community-grid").innerHTML="";}
   }
@@ -98,7 +99,8 @@
     try {
       const data=await request("get_server",{server_id:id});
       if(!data.server || data.server.id!==id) throw new Error("This community is no longer available.");
-      state.activeServer=data.server;state.channels=Array.isArray(data.channels)?data.channels:[];state.categories=Array.isArray(data.categories)?data.categories:[];
+      state.activeServer=data.server;state.channels=Array.isArray(data.channels)?data.channels:[];state.categories=Array.isArray(data.categories)?data.categories:[];state.roles=Array.isArray(data.roles)?data.roles:[];
+      $("#server-settings").hidden=!data.is_member;$("#server-members").hidden=!data.is_member;$("#server-invite").hidden=!data.is_member;
       if(data.is_member && !isJoined(id))state.joined.push(data.server);
       state.joined=state.joined.filter(server=>server.id!==id || data.is_member);
       $("#view-title").textContent=data.server.name;$("#view-subtitle").textContent=Number(data.server.member_count||0)+" members";
@@ -114,17 +116,17 @@
     const root=$("#channel-tree");
     const categories=[...state.categories].sort((a,b)=>(a.position||0)-(b.position||0));
     const channels=[...state.channels].sort((a,b)=>(a.position||0)-(b.position||0));
-    let html='<div class="tree-server">'+safe(state.activeServer.name)+'</div>';
+    let html='<div class="tree-server"><span>'+safe(state.activeServer.name)+'</span><div class="tree-tools">'+(isMember?'<button type="button" data-add-category title="Add category">＋</button><button type="button" data-add-channel="" title="Add channel">#＋</button>':'')+'</div></div>';
     const rendered=new Set();
     categories.forEach(category=>{
       const group=channels.filter(channel=>String(channel.category_id||"")===String(category.id));
       if(!group.length)return;
       group.forEach(channel=>rendered.add(channel.id));
-      html+='<div class="tree-category"><span>'+safe(category.name)+'</span></div>';
+      html+='<div class="tree-category"><span>'+safe(category.name)+'</span>'+(isMember?'<button type="button" data-add-channel="'+safe(category.id)+'" title="Add channel">＋</button>':'')+'</div>';
       html+=group.map(channel=>'<button class="channel-entry '+(state.activeChannel?.id===channel.id?"active":"")+'" type="button" data-open-channel="'+safe(channel.id)+'" '+(!isMember?"disabled":"")+'><span class="hash">#</span>'+safe(channel.name)+'</button>').join("");
     });
     const ungrouped=channels.filter(channel=>!rendered.has(channel.id));
-    if(ungrouped.length){html+='<div class="tree-category"><span>CHANNELS</span></div>';html+=ungrouped.map(channel=>'<button class="channel-entry '+(state.activeChannel?.id===channel.id?"active":"")+'" type="button" data-open-channel="'+safe(channel.id)+'" '+(!isMember?"disabled":"")+'><span class="hash">#</span>'+safe(channel.name)+'</button>').join("");}
+    if(ungrouped.length){html+='<div class="tree-category"><span>CHANNELS</span>'+(isMember?'<button type="button" data-add-channel="" title="Add channel">＋</button>':'')+'</div>';html+=ungrouped.map(channel=>'<button class="channel-entry '+(state.activeChannel?.id===channel.id?"active":"")+'" type="button" data-open-channel="'+safe(channel.id)+'" '+(!isMember?"disabled":"")+'><span class="hash">#</span>'+safe(channel.name)+'</button>').join("");}
     if(!channels.length)html+='<p class="muted">No channels have been created in this community.</p>';
     root.innerHTML=html;
   }
@@ -153,6 +155,68 @@
       }).join(""):'<p class="empty-chat">No messages yet. Start the conversation.</p>';
       list.scrollTop=list.scrollHeight;
     } catch(error) {status("#app-message",error.message,true);}
+  }
+  function addCategoryDialog() {
+    showDialog("Create category",'<input name="name" maxlength="60" minlength="2" placeholder="Category name" required>',"Create",async form=>{
+      const id=state.activeServer.id;
+      await request("create_category",{server_id:id,name:String(form.get("name")||"").trim()});
+      await openCommunity(id);
+    });
+  }
+  function addChannelDialog(categoryId="") {
+    showDialog("Create channel",'<input name="name" maxlength="60" minlength="2" placeholder="Channel name" required><input name="topic" maxlength="120" placeholder="Channel topic (optional)">',"Create",async form=>{
+      const id=state.activeServer.id;
+      await request("create_channel",{server_id:id,name:String(form.get("name")||"").trim(),topic:String(form.get("topic")||"").trim(),category_id:categoryId||null});
+      await openCommunity(id);
+    });
+  }
+  function createRoleDialog() {
+    const id=state.activeServer.id;
+    showDialog("Create role",'<input name="name" maxlength="40" minlength="2" placeholder="Role name" required><p class="muted">Default permissions: view channels and send messages.</p>',"Create role",async form=>{
+      await request("create_role",{server_id:id,name:String(form.get("name")||"").trim(),permissions:["View channels","Send messages"]});
+      await openCommunity(id);
+    });
+  }
+  async function showMembersDialog() {
+    try {
+      const data=await request("list_members",{server_id:state.activeServer.id});
+      const members=Array.isArray(data.members)?data.members:[];
+      const rows=members.map(member=>{
+        const profile=member.profiles||{},role=member.castdoo_server_roles||{};
+        const name=member.nickname||profile.username||profile.display_name||"Member";
+        return '<div class="registry-member"><span class="member-avatar">'+safe(initial(name))+'</span><span><strong>'+safe(name)+'</strong><small>'+safe(role.name||"Member")+'</small></span></div>';
+      }).join("")||'<p class="muted">No members found.</p>';
+      showDialog("Community members",'<div class="registry-members">'+rows+'</div>',"Done",async()=>{});
+    } catch(error) {status("#app-message",error.message,true);}
+  }
+  function serverSettingsDialog() {
+    if(!state.activeServer)return;
+    const id=state.activeServer.id;
+    const visibility=state.activeServer.visibility||"public";
+    const fields='<label class="field-label">Name</label><input name="name" maxlength="80" value="'+safe(state.activeServer.name)+'" required><label class="field-label">Description</label><textarea name="description" maxlength="500" rows="3">'+safe(state.activeServer.description||"")+'</textarea><label class="field-label">Visibility</label><select name="visibility"><option value="public" '+(visibility==="public"?"selected":"")+'>Public</option><option value="unlisted" '+(visibility==="unlisted"?"selected":"")+'>Unlisted</option><option value="private" '+(visibility==="private"?"selected":"")+'>Private</option></select><div class="settings-actions"><button type="button" class="button button-quiet" data-settings-action="invite">Create invite</button><button type="button" class="button button-quiet" data-settings-action="role">Create role</button><button type="button" class="button button-quiet" data-settings-action="leave">Leave community</button><button type="button" class="danger-link" data-settings-action="delete">Delete community</button></div>';
+    showDialog("Community settings",fields,"Save",async form=>{
+      await request("update_server",{server_id:id,name:String(form.get("name")||"").trim(),description:String(form.get("description")||"").trim(),visibility:form.get("visibility")});
+      await openCommunity(id);
+    });
+    $("#active-dialog").querySelectorAll("[data-settings-action]").forEach(button=>button.addEventListener("click",async()=>{
+      const action=button.dataset.settingsAction;
+      try {
+        if(action==="invite"){
+          const data=await request("create_invite",{server_id:id});
+          const code=data.invite?.code||data.code;
+          if(!code)throw new Error("No invite code was returned.");
+          const link=location.origin+location.pathname+"?invite="+encodeURIComponent(code);
+          try{await navigator.clipboard.writeText(link);$("#dialog-error").textContent="Invite link copied.";}catch(_){$("#dialog-error").textContent="Invite code: "+code;}
+        } else if(action==="role"){createRoleDialog();}
+        else if(action==="leave"){
+          if(!confirm("Leave this community?"))return;
+          await request("leave_server",{server_id:id});$("#dialog-root").innerHTML="";await loadCommunities();showExplore();
+        } else if(action==="delete"){
+          if(!confirm("Delete this community for everyone? This cannot be undone."))return;
+          await request("delete_server",{server_id:id});$("#dialog-root").innerHTML="";await loadCommunities();showExplore();
+        }
+      } catch(error){$("#dialog-error").textContent=error.message;}
+    }));
   }
   async function joinCommunity() {
     if(!state.activeServer)return;
@@ -217,8 +281,21 @@
     if(server){openCommunity(server.dataset.openServer);return;}
     const channel=event.target.closest("[data-open-channel]");
     if(channel){openChannel(channel.dataset.openChannel);return;}
+    const addChannel=event.target.closest("[data-add-channel]");
+    if(addChannel){addChannelDialog(addChannel.dataset.addChannel||"");return;}
+    if(event.target.closest("[data-add-category]")){addCategoryDialog();return;}
   });
   $("#show-discover").addEventListener("click",showExplore);
+  $("#server-settings").addEventListener("click",serverSettingsDialog);
+  $("#server-members").addEventListener("click",showMembersDialog);
+  $("#server-invite").addEventListener("click",async()=>{
+    try {
+      const data=await request("create_invite",{server_id:state.activeServer.id});
+      const code=data.invite?.code||data.code;if(!code)throw new Error("No invite code was returned.");
+      const link=location.origin+location.pathname+"?invite="+encodeURIComponent(code);
+      try{await navigator.clipboard.writeText(link);status("#app-message","Invite link copied.");}catch(_){status("#app-message","Invite code: "+code);}
+    } catch(error){status("#app-message",error.message,true);}
+  });
   $("#toggle-sidebar").addEventListener("click",()=>$("#workspace").classList.toggle("drawer-open"));
   $("#create-server").addEventListener("click",createCommunityDialog);
   $("#add-server").addEventListener("click",createCommunityDialog);
