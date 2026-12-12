@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101114">
+<meta name="description" content="Discover communities and conversations on Playovia.">
+<meta name="robots" content="noindex,nofollow">
+<title>Discover 2 | Playovia</title>
+<link rel="icon" href="../favicon-96.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./discover-v2.css?v=1">
+</head>
+<body>
+<a class="skip-link" href="#workspace">Skip to content</a>
+<div id="auth-screen" class="auth-screen">
+  <section class="auth-panel" aria-labelledby="auth-title">
+    <a class="wordmark" href="../" aria-label="Playovia home"><span class="wordmark-icon">P</span><span>playovia</span></a>
+    <div class="auth-copy">
+      <span class="eyebrow">PLAY TOGETHER</span>
+      <h1 id="auth-title">Your people are<br>one sign in away.</h1>
+      <p>Sign in with your Playovia Google account to find communities, join channels and talk with players.</p>
+      <button id="google-sign-in" class="button button-primary" type="button"><span class="google-mark">G</span> Continue with Google</button>
+      <p id="auth-message" class="message" role="status" aria-live="polite">Checking your Playovia session…</p>
+      <a class="back-link" href="../">Return to Playovia</a>
+    </div>
+    <div class="auth-foot">One account. Every community.</div>
+  </section>
+  <div class="auth-art" aria-hidden="true">
+    <div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div>
+    <div class="art-card art-card-main"><span class="art-dot"></span><span>community</span><strong>Find your<br>next squad.</strong><small>PLAYOVIA / DISCOVER 02</small></div>
+    <div class="art-card art-card-float"><span class="avatar-stack"><i>R</i><i>M</i><i>A</i></span><span>Players are here</span></div>
+    <div class="art-card art-card-note"><b>#</b><span>good games<br>start here</span></div>
+  </div>
+</div>
+<div id="workspace" class="workspace" hidden>
+  <aside class="server-rail" aria-label="Your communities">
+    <a class="rail-home" href="../" aria-label="Playovia home">P</a>
+    <div class="rail-rule"></div>
+    <div id="server-rail-items" class="rail-items"></div>
+    <button id="create-server" class="rail-create" type="button" aria-label="Create a community">+</button>
+    <div class="rail-spacer"></div>
+    <button id="sign-out" class="rail-user" type="button" title="Sign out"><span id="user-initial">P</span></button>
+  </aside>
+  <aside class="channel-pane">
+    <header class="pane-brand"><div><span class="eyebrow">PLAYOVIA</span><strong>Communities</strong></div><button id="join-invite" class="icon-button" type="button" aria-label="Join by invite">＋</button></header>
+    <div class="pane-scroll">
+      <div class="pane-heading"><span>YOUR SERVERS</span><button id="add-server" type="button" aria-label="Create a community">＋</button></div>
+      <div id="joined-servers" class="joined-servers"><p class="muted">Your joined communities will appear here.</p></div>
+      <div class="pane-heading discover-heading"><span>DISCOVER</span></div>
+      <button id="show-discover" class="nav-item active" type="button"><span class="nav-glyph">⌕</span> Explore communities</button>
+      <div id="channel-tree" class="channel-tree" hidden></div>
+    </div>
+    <footer class="account-strip"><span id="account-avatar" class="account-avatar">P</span><span class="account-name" id="account-name">Player</span><span class="account-label">PLAYOVIA ID</span></footer>
+  </aside>
+  <main class="main-pane">
+    <header class="topbar"><button id="toggle-sidebar" class="icon-button mobile-menu" type="button" aria-label="Open communities and channels">☰</button><div class="topbar-title"><span class="live-indicator"></span><div><strong id="view-title">Explore communities</strong><small id="view-subtitle">Find a place to play and talk</small></div></div><label class="search-box"><span>⌕</span><input id="community-search" type="search" placeholder="Search communities" autocomplete="off"></label></header>
+    <section id="explore-view" class="view explore-view">
+      <div class="intro-row"><div><span class="eyebrow">YOUR NEXT COMMUNITY</span><h1>Find your corner<br>of the internet.</h1><p>Discover player communities, meet your squad and keep conversations organized by channel.</p></div><div class="intro-mark" aria-hidden="true">02</div></div>
+      <div class="section-row"><div><h2>Open communities</h2><p>Browse public spaces from Playovia players.</p></div><button id="refresh-communities" class="button button-quiet" type="button">Refresh ↻</button></div>
+      <div id="community-grid" class="community-grid"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+      <p id="explore-message" class="message" role="status"></p>
+    </section>
+    <section id="community-view" class="view community-view" hidden>
+      <div id="community-intro" class="community-intro"><span class="community-emblem" id="community-emblem">C</span><span class="eyebrow">COMMUNITY SPACE</span><h1 id="community-name">Community</h1><p id="community-description"></p><button id="join-community" class="button button-primary" type="button">Join community</button></div>
+      <div id="choose-channel" class="choose-channel" hidden><span class="choose-symbol">#</span><h2>Choose a channel</h2><p>Pick a channel from the left to open its conversation.</p></div>
+      <section id="conversation" class="conversation" hidden><header class="conversation-head"><div><h2 id="channel-name"># general</h2><p id="channel-topic"></p></div><span id="channel-readonly" class="readonly-tag" hidden>Read only</span></header><div id="message-list" class="message-list"><p class="empty-chat">No messages yet. Start the conversation.</p></div><form id="message-form" class="composer"><input id="message-input" maxlength="4000" placeholder="Write a message…" autocomplete="off"><button type="submit" aria-label="Send message">↑</button></form></section>
+    </section>
+    <p id="app-message" class="app-message" role="status" aria-live="polite"></p>
+  </main>
+</div>
+<div id="dialog-root"></div>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="./discover-v2.js?v=1"></script>
+</body>
+</html>
