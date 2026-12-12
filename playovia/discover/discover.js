@@ -20,6 +20,7 @@
   function stopPoll(){if(state.poll){clearInterval(state.poll);state.poll=null;}if(state.memberPoll){clearInterval(state.memberPoll);state.memberPoll=null;}}
   function showApp(){
     $("#authGate").classList.add("hidden");$("#serverApp").classList.remove("hidden");
+    $("#serverApp").classList.add("drawer-open");
     $("#userDisplayName").textContent=state.playoviaUsername||state.user.displayName||"Player";
     const avatar=$("#userAvatar");if(state.user.photoURL){avatar.src=state.user.photoURL;avatar.hidden=false;}else{avatar.removeAttribute("src");avatar.hidden=true;}
   }
@@ -50,13 +51,14 @@
   }
   function showDiscover(){
     stopPoll();state.server=null;state.channel=null;state.messages=[];
+    $("#serverApp").classList.add("drawer-open");
     $("#discoverView").classList.remove("hidden");$("#serverView").classList.add("hidden");$("#channelNavigation").classList.add("hidden");
     $("#headerTitle").textContent="Discover communities";$("#headerSubtitle").textContent="Find a place to play and talk";
     $("#membersButton").hidden=true;$("#settingsButton").hidden=true;$("#membersPanel").classList.add("hidden");
     renderRail();renderServerList();renderDiscoverCards();
   }
   async function openServer(id){
-    stopPoll();state.channel=null;state.messages=[];state.server=null;$("#discoverView").classList.add("hidden");$("#serverView").classList.remove("hidden");$("#headerTitle").textContent="Loading server…";$("#headerSubtitle").textContent="";$("#channelNavigation").classList.remove("hidden");$("#channelNavigation").innerHTML='<p class="inline-status">Loading channels…</p>';
+    stopPoll();state.channel=null;state.messages=[];state.server=null;$("#serverApp").classList.add("drawer-open");$("#discoverView").classList.add("hidden");$("#serverView").classList.remove("hidden");$("#headerTitle").textContent="Loading server…";$("#headerSubtitle").textContent="";$("#channelNavigation").classList.remove("hidden");$("#channelNavigation").innerHTML='<p class="inline-status">Loading channels…</p>';
     $("#serverWelcome").classList.add("hidden");$("#channelPrompt").classList.remove("hidden");$("#chatView").classList.add("hidden");
     try{
       const d=await api("get_server",{server_id:id});
@@ -110,7 +112,7 @@
   }
   async function selectChannel(id){
     const channel=state.channels.find(c=>c.id===id);if(!channel||!joined(state.server.id))return;
-    state.channel=channel;state.messages=[];$("#serverWelcome").classList.add("hidden");$("#channelPrompt").classList.add("hidden");$("#chatView").classList.remove("hidden");
+    state.channel=channel;state.messages=[];$("#serverApp").classList.remove("drawer-open");$("#serverWelcome").classList.add("hidden");$("#channelPrompt").classList.add("hidden");$("#chatView").classList.remove("hidden");
     $("#chatChannelName").textContent="# "+channel.name;$("#chatChannelTopic").textContent=channel.topic||"";$("#messageInput").placeholder="Message #"+channel.name;$("#messageInput").disabled=!!channel.read_only;$("#messageForm").querySelector("button[type=submit]").disabled=!!channel.read_only;$("#readOnlyLabel").hidden=!channel.read_only;
     renderChannels(true);await loadMessages();stopPoll();state.poll=setInterval(loadMessages,2500);
   }
@@ -186,6 +188,8 @@
       if(action==="create-server")createServerModal();
       else if(action==="join-invite")inviteModal();
       else if(action==="show-discover")showDiscover();
+      else if(action==="toggle-drawer")$("#serverApp").classList.toggle("drawer-open");
+      else if(action==="close-drawer")$("#serverApp").classList.remove("drawer-open");
       else if(action==="refresh")await loadServers();
       else if(action==="join-server")await joinServer();
       else if(action==="server-settings")settingsModal();
