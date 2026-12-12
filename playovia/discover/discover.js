@@ -25,8 +25,19 @@
     const avatar=$("#userAvatar");if(state.user.photoURL){avatar.src=state.user.photoURL;avatar.hidden=false;}else{avatar.removeAttribute("src");avatar.hidden=true;}
   }
   async function signIn(){
-    try{gateStatus("Opening Google sign in…");const provider=new firebase.auth.GoogleAuthProvider();provider.setCustomParameters({prompt:"select_account"});await state.auth.signInWithPopup(provider);}
-    catch(e){gateStatus((e.code?e.code+": ":"")+e.message,true);}
+    const provider=new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({prompt:"select_account"});
+    gateStatus("Opening Google sign in…");
+    try{
+      await state.auth.signInWithPopup(provider);
+    }catch(e){
+      const redirectCodes=["auth/popup-blocked","auth/operation-not-supported-in-this-environment","auth/web-storage-unsupported"];
+      if(redirectCodes.includes(e.code)){
+        try{gateStatus("Opening secure Google sign in…");await state.auth.signInWithRedirect(provider);return;}
+        catch(redirectError){e=redirectError;}
+      }
+      gateStatus((e.code?e.code+": ":"")+e.message,true);
+    }
   }
   async function loadServers(){
     try{
@@ -213,9 +224,13 @@
     catch(err){messageStatus(err.message,true);input.value=content;}
   });
   async function init(){
+    // Fail closed: never expose community content before Firebase confirms a session.
+    $("#authGate").classList.remove("hidden");
+    $("#serverApp").classList.add("hidden");
     try{
       if(!firebase.apps.length)firebase.initializeApp(FIREBASE_CONFIG);
       state.auth=firebase.auth();
+      try{await state.auth.getRedirectResult();}catch(redirectError){gateStatus((redirectError.code?redirectError.code+": ":"")+redirectError.message,true);}
       state.auth.onAuthStateChanged(async user=>{
         state.user=user;
         if(!user){stopPoll();$("#serverApp").classList.add("hidden");$("#authGate").classList.remove("hidden");gateStatus("Sign in with your Playovia Google account to continue.");return;}
