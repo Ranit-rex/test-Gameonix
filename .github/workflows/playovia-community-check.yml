@@ -1,0 +1,63 @@
+name: Playovia Community Test Check
+
+on:
+  push:
+    branches: [feature/playovia-community-chat-test]
+    paths:
+      - "playovia/community/**"
+      - "playovia/index.html"
+      - ".github/workflows/playovia-community-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  community-page-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check community page markup and inline JavaScript
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+
+          page = Path("playovia/community/index.html").read_text(encoding="utf-8")
+          required = [
+              'id="serverList"', 'id="channelList"', 'id="messages"',
+              'id="composer"', 'castdoo-server-registry.onrender.com',
+              "globalChat"
+          ]
+          missing = [item for item in required if item not in page]
+          if missing:
+              raise SystemExit("Missing community page requirements: " + ", ".join(missing))
+
+          class Scripts(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.inline = []
+                  self.current = None
+              def handle_starttag(self, tag, attrs):
+                  if tag == "script":
+                      attrs = dict(attrs)
+                      self.current = [] if not attrs.get("src") else None
+              def handle_data(self, data):
+                  if self.current is not None:
+                      self.current.append(data)
+              def handle_endtag(self, tag):
+                  if tag == "script" and self.current is not None:
+                      self.inline.append("".join(self.current))
+                      self.current = None
+
+          parser = Scripts()
+          parser.feed(page)
+          Path("/tmp/community-inline.js").write_text("\n".join(parser.inline), encoding="utf-8")
+          print("Community markup checks passed; extracted", len(parser.inline), "inline script block(s).")
+          PY
+          node --check /tmp/community-inline.js
+          grep -F 'href="/playovia/community/"' playovia/index.html
