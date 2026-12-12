@@ -3,7 +3,7 @@
   const API_KEY = "sb_publishable_E0oh5JkKpt69FrB4_1V_AQ_9uXgOgVr";
   const FIREBASE_CONFIG = {apiKey:"AIzaSyB_pZ9WfVSx2XHuDeSZ7VrwEr-Pz_m_2QM",authDomain:"play-hub-688e8.firebaseapp.com",databaseURL:"https://play-hub-688e8-default-rtdb.asia-southeast1.firebasedatabase.app",projectId:"play-hub-688e8",storageBucket:"play-hub-688e8.firebasestorage.app",messagingSenderId:"195222206861",appId:"1:195222206861:web:828a8cf16991f982a925c4"};
   const $ = s => document.querySelector(s);
-  const state = {auth:null,user:null,servers:[],joined:[],server:null,channels:[],categories:[],roles:[],channel:null,messages:[],members:[],poll:null,loading:false,search:"",modalBusy:false};
+  const state = {auth:null,user:null,servers:[],joined:[],server:null,channels:[],categories:[],roles:[],channel:null,messages:[],members:[],poll:null,memberPoll:null,loading:false,search:"",modalBusy:false};
   const esc = v => String(v ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const initials = v => (String(v||"C").trim().slice(0,1)||"C").toUpperCase();
   const joined = id => state.joined.some(s=>s.id===id);
@@ -17,7 +17,7 @@
     if(!response.ok||data.ok===false)throw new Error(data.error||"Community request failed.");
     return data;
   }
-  function stopPoll(){if(state.poll){clearInterval(state.poll);state.poll=null;}}
+  function stopPoll(){if(state.poll){clearInterval(state.poll);state.poll=null;}if(state.memberPoll){clearInterval(state.memberPoll);state.memberPoll=null;}}
   function showApp(){
     $("#authGate").classList.add("hidden");$("#serverApp").classList.remove("hidden");
     $("#userDisplayName").textContent=state.user.displayName||"Player";
@@ -70,12 +70,19 @@
     const nav=$("#channelNavigation");
     const cats=state.categories.length?state.categories:[{id:"__uncategorized",name:"CHANNELS"}];
     let html='<div class="channel-server-title"><strong>'+esc(state.server.name)+'</strong><button data-action="server-settings" title="Server settings">⋯</button></div>';
+    const rendered=new Set();
     cats.forEach(cat=>{
       const channels=state.channels.filter(ch=>cat.id==="__uncategorized"?!ch.category_id:ch.category_id===cat.id);
       if(!channels.length)return;
+      channels.forEach(ch=>rendered.add(ch.id));
       html+='<div class="category-label"><span>'+esc(cat.name)+'</span>'+(isMember?'<button data-add-channel="'+esc(cat.id==="__uncategorized"?"":cat.id)+'" title="Add channel">＋</button>':'')+'</div>';
       html+=channels.map(ch=>'<button class="channel-item '+(state.channel?.id===ch.id?"active":"")+'" data-channel="'+esc(ch.id)+'" '+(!isMember?"disabled":"")+'><span class="hash">#</span><span>'+esc(ch.name)+'</span></button>').join("");
     });
+    const orphaned=state.channels.filter(ch=>!rendered.has(ch.id));
+    if(orphaned.length){
+      html+='<div class="category-label"><span>OTHER CHANNELS</span>'+(isMember?'<button data-add-channel="" title="Add channel">＋</button>':'')+'</div>';
+      html+=orphaned.map(ch=>'<button class="channel-item '+(state.channel?.id===ch.id?"active":"")+'" data-channel="'+esc(ch.id)+'" '+(!isMember?"disabled":"")+'><span class="hash">#</span><span>'+esc(ch.name)+'</span></button>').join("");
+    }
     if(isMember)html+='<div class="category-label"><span>SERVER TOOLS</span><button data-action="add-category" title="Add category">＋</button></div>';
     nav.innerHTML=html;
   }
@@ -89,7 +96,7 @@
     const list=$("#messagesList");
     if(!state.messages.length){list.innerHTML='<div class="empty-chat">No messages yet. Start the conversation.</div>';return;}
     list.innerHTML=state.messages.map(m=>{
-      const p=m.profiles||{},name=p.display_name||p.username||"CastDoo member",avatar=p.avatar_url||"";
+      const p=m.profiles||{},name=p.username||p.display_name||"CastDoo member",avatar=p.avatar_url||"";
       const when=m.created_at?new Date(m.created_at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):"";
       return '<article class="message-row"><div class="message-avatar">'+(avatar?'<img src="'+esc(avatar)+'" alt="">':esc(initials(name)))+'</div><div class="message-body"><div class="message-meta"><strong>'+esc(name)+'</strong><time>'+esc(when)+'</time></div><div class="message-content">'+esc(m.content||"")+'</div></div></article>';
     }).join("");
@@ -135,10 +142,17 @@
       }catch(e){$("#modalError").textContent=e.message;}
     }));
   }
+  function renderMemberList(){
+    $("#membersList").innerHTML=state.members.map(m=>{const p=m.profiles||{},role=m.castdoo_server_roles||{},name=m.nickname||p.username||p.display_name||"Member";return '<div class="member-row">'+(p.avatar_url?'<img src="'+esc(p.avatar_url)+'" alt="">':'<div class="member-avatar">'+esc(initials(name))+'</div>')+'<div><strong>'+esc(name)+'</strong><small>'+esc(role.name||"Member")+'</small></div></div>';}).join("")||'<p class="inline-status">No members found.</p>';
+  }
   async function showMembers(){
     if(!state.server)return;
-    try{const d=await api("list_members",{server_id:state.server.id});state.members=d.members||[];$("#membersList").innerHTML=state.members.map(m=>{const p=m.profiles||{},role=m.castdoo_server_roles||{},name=m.nickname||p.display_name||p.username||"Member";return '<div class="member-row">'+(p.avatar_url?'<img src="'+esc(p.avatar_url)+'" alt="">':'<div class="member-avatar">'+esc(initials(name))+'</div>')+'<div><strong>'+esc(name)+'</strong><small>'+esc(role.name||"Member")+'</small></div></div>';}).join("")||'<p class="inline-status">No members found.</p>';$("#membersPanel").classList.remove("hidden");}
-    catch(e){messageStatus(e.message,true);}
+    $("#membersPanel").classList.remove("hidden");
+    const serverId=state.server.id;
+    const refresh=async()=>{try{const d=await api("list_members",{server_id:serverId});if(state.server?.id!==serverId||$("#membersPanel").classList.contains("hidden"))return;state.members=d.members||[];renderMemberList();}catch(e){messageStatus(e.message,true);}};
+    await refresh();
+    if(state.memberPoll)clearInterval(state.memberPoll);
+    state.memberPoll=setInterval(refresh,10000);
   }
   async function addChannel(categoryId){
     const name=prompt("Channel name");if(!name)return;
@@ -154,7 +168,7 @@
       else if(action==="join-server")await joinServer();
       else if(action==="server-settings")settingsModal();
       else if(action==="members")await showMembers();
-      else if(action==="close-members")$("#membersPanel").classList.add("hidden");
+      else if(action==="close-members"){$("#membersPanel").classList.add("hidden");if(state.memberPoll){clearInterval(state.memberPoll);state.memberPoll=null;}}
       else if(action==="add-category"){const name=prompt("Category name");if(name){await api("create_category",{server_id:state.server.id,name});await openServer(state.server.id);}}
       else if(action==="sign-out"){await state.auth.signOut();}
     }catch(e){messageStatus(e.message,true);}
