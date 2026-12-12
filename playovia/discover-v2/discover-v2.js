@@ -219,6 +219,7 @@
     if(channel){openChannel(channel.dataset.openChannel);return;}
   });
   $("#show-discover").addEventListener("click",showExplore);
+  $("#toggle-sidebar").addEventListener("click",()=>$("#workspace").classList.toggle("drawer-open"));
   $("#create-server").addEventListener("click",createCommunityDialog);
   $("#add-server").addEventListener("click",createCommunityDialog);
   $("#join-invite").addEventListener("click",inviteDialog);
