@@ -64,7 +64,7 @@
       renderServers();renderCommunityCards();
       status("#registry-status","NEON REGISTRY · SYNCED");
       status("#explore-message",state.servers.length?"":"No public communities are available yet.");
-    } catch(error) {status("#explore-message",error.message,true);$("#community-grid").innerHTML="";}
+    } catch(error) {status("#registry-status","NEON REGISTRY · OFFLINE");status("#explore-message",error.message,true);$("#community-grid").innerHTML="";}
   }
   function combinedServers() {
     const map=new Map();
