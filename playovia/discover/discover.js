@@ -1,0 +1,190 @@
+(() => {
+  const API = "https://gpqvxqtqqsqfheecermk.supabase.co/functions/v1/castdoo-servers";
+  const API_KEY = "sb_publishable_E0oh5JkKpt69FrB4_1V_AQ_9uXgOgVr";
+  const FIREBASE_CONFIG = {apiKey:"AIzaSyB_pZ9WfVSx2XHuDeSZ7VrwEr-Pz_m_2QM",authDomain:"play-hub-688e8.firebaseapp.com",databaseURL:"https://play-hub-688e8-default-rtdb.asia-southeast1.firebasedatabase.app",projectId:"play-hub-688e8",storageBucket:"play-hub-688e8.firebasestorage.app",messagingSenderId:"195222206861",appId:"1:195222206861:web:828a8cf16991f982a925c4"};
+  const $ = s => document.querySelector(s);
+  const state = {auth:null,user:null,servers:[],joined:[],server:null,channels:[],categories:[],roles:[],channel:null,messages:[],members:[],poll:null,loading:false,search:"",modalBusy:false};
+  const esc = v => String(v ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const initials = v => (String(v||"C").trim().slice(0,1)||"C").toUpperCase();
+  const joined = id => state.joined.some(s=>s.id===id);
+  function messageStatus(text,error=false){const e=$("#globalStatus");e.textContent=text||"";e.style.color=error?"#ef7777":"#9a9da5";}
+  function gateStatus(text,error=false){const e=$("#authStatus");if(e){e.textContent=text;e.style.color=error?"#ef7777":"";}}
+  async function api(action,params={}){
+    if(!state.user)throw new Error("Sign in to continue.");
+    const token=await state.user.getIdToken();
+    const response=await fetch(API,{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token,"apikey":API_KEY},body:JSON.stringify({action,...params})});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok||data.ok===false)throw new Error(data.error||"Community request failed.");
+    return data;
+  }
+  function stopPoll(){if(state.poll){clearInterval(state.poll);state.poll=null;}}
+  function showApp(){
+    $("#authGate").classList.add("hidden");$("#serverApp").classList.remove("hidden");
+    $("#userDisplayName").textContent=state.user.displayName||"Player";
+    const avatar=$("#userAvatar");if(state.user.photoURL){avatar.src=state.user.photoURL;avatar.hidden=false;}else{avatar.removeAttribute("src");avatar.hidden=true;}
+  }
+  async function signIn(){
+    try{gateStatus("Opening Google sign in…");const provider=new firebase.auth.GoogleAuthProvider();provider.setCustomParameters({prompt:"select_account"});await state.auth.signInWithPopup(provider);}
+    catch(e){gateStatus((e.code?e.code+": ":"")+e.message,true);}
+  }
+  async function loadServers(){
+    try{const d=await api("list_servers");state.servers=d.servers||[];state.joined=d.joined||[];renderRail();renderServerList();renderDiscoverCards();}
+    catch(e){messageStatus(e.message,true);}
+  }
+  function allServers(){const map=new Map();state.joined.forEach(s=>map.set(s.id,s));state.servers.forEach(s=>{if(!map.has(s.id))map.set(s.id,s);});return [...map.values()];}
+  function renderRail(){
+    const items=allServers();$("#serverRailItems").innerHTML=items.map(s=>'<button class="rail-server '+(state.server?.id===s.id?"active":"")+'" data-server="'+esc(s.id)+'" title="'+esc(s.name)+'"><span>'+esc(initials(s.name))+'</span></button>').join("");
+  }
+  function renderServerList(){
+    const items=state.joined;
+    $("#serverList").innerHTML=items.length?items.map(s=>'<button class="server-list-item '+(state.server?.id===s.id?"active":"")+'" data-server="'+esc(s.id)+'"><span class="server-list-avatar">'+esc(initials(s.name))+'</span><span>'+esc(s.name)+'</span></button>').join(""):'<div class="inline-status" style="padding:8px">No joined servers yet.</div>';
+  }
+  function renderDiscoverCards(){
+    const q=state.search.toLowerCase();
+    const items=allServers().filter(s=>(s.name+" "+(s.description||"")).toLowerCase().includes(q));
+    $("#serverCards").innerHTML=items.length?items.map(s=>'<article class="server-card"><div class="server-card-top"><div class="server-card-avatar">'+esc(initials(s.name))+'</div><div><h3>'+esc(s.name)+'</h3><div class="meta">'+Number(s.member_count||0).toLocaleString()+' members · '+esc(s.visibility||"public")+'</div></div></div><p>'+esc(s.description||"A CastDoo community. Join the conversation.")+'</p><button class="'+(joined(s.id)?"secondary-button":"primary-button")+'" data-server="'+esc(s.id)+'">'+(joined(s.id)?"Open server":"View community")+'</button></article>').join(""):'<div class="inline-status">No communities match this search.</div>';
+  }
+  function showDiscover(){
+    stopPoll();state.server=null;state.channel=null;state.messages=[];
+    $("#discoverView").classList.remove("hidden");$("#serverView").classList.add("hidden");$("#channelNavigation").classList.add("hidden");
+    $("#headerTitle").textContent="Discover communities";$("#headerSubtitle").textContent="Find a place to play and talk";
+    $("#membersButton").hidden=true;$("#settingsButton").hidden=true;$("#membersPanel").classList.add("hidden");
+    renderRail();renderServerList();renderDiscoverCards();
+  }
+  async function openServer(id){
+    stopPoll();state.channel=null;state.messages=[];state.server=null;$("#discoverView").classList.add("hidden");$("#serverView").classList.remove("hidden");$("#headerTitle").textContent="Loading server…";$("#headerSubtitle").textContent="";$("#channelNavigation").classList.remove("hidden");$("#channelNavigation").innerHTML='<p class="inline-status">Loading channels…</p>';
+    $("#serverWelcome").classList.add("hidden");$("#channelPrompt").classList.remove("hidden");$("#chatView").classList.add("hidden");
+    try{
+      const d=await api("get_server",{server_id:id});state.server=d.server;state.channels=d.channels||[];state.categories=d.categories||[];state.roles=d.roles||[];
+      $("#headerTitle").textContent=state.server.name;$("#headerSubtitle").textContent=Number(state.server.member_count||0)+" members";
+      $("#serverWelcomeMark").textContent=initials(state.server.name);$("#serverWelcomeName").textContent=state.server.name;$("#serverWelcomeDescription").textContent=state.server.description||"A CastDoo community.";
+      $("#joinServerButton").classList.toggle("hidden",!!d.is_member);
+      $("#serverWelcome").classList.toggle("hidden",!!d.is_member);
+      $("#channelPrompt").classList.toggle("hidden",!d.is_member);
+      $("#membersButton").hidden=!d.is_member;$("#settingsButton").hidden=!d.is_member;
+      renderRail();renderServerList();renderChannels(!!d.is_member);
+      if(!d.is_member){$("#channelPrompt").classList.add("hidden");}
+    }catch(e){messageStatus(e.message,true);showDiscover();}
+  }
+  function renderChannels(isMember){
+    const nav=$("#channelNavigation");
+    const cats=state.categories.length?state.categories:[{id:"__uncategorized",name:"CHANNELS"}];
+    let html='<div class="channel-server-title"><strong>'+esc(state.server.name)+'</strong><button data-action="server-settings" title="Server settings">⋯</button></div>';
+    cats.forEach(cat=>{
+      const channels=state.channels.filter(ch=>cat.id==="__uncategorized"?!ch.category_id:ch.category_id===cat.id);
+      if(!channels.length)return;
+      html+='<div class="category-label"><span>'+esc(cat.name)+'</span>'+(isMember?'<button data-add-channel="'+esc(cat.id==="__uncategorized"?"":cat.id)+'" title="Add channel">＋</button>':'')+'</div>';
+      html+=channels.map(ch=>'<button class="channel-item '+(state.channel?.id===ch.id?"active":"")+'" data-channel="'+esc(ch.id)+'" '+(!isMember?"disabled":"")+'><span class="hash">#</span><span>'+esc(ch.name)+'</span></button>').join("");
+    });
+    if(isMember)html+='<div class="category-label"><span>SERVER TOOLS</span><button data-action="add-category" title="Add category">＋</button></div>';
+    nav.innerHTML=html;
+  }
+  async function selectChannel(id){
+    const channel=state.channels.find(c=>c.id===id);if(!channel||!joined(state.server.id))return;
+    state.channel=channel;state.messages=[];$("#serverWelcome").classList.add("hidden");$("#channelPrompt").classList.add("hidden");$("#chatView").classList.remove("hidden");
+    $("#chatChannelName").textContent="# "+channel.name;$("#chatChannelTopic").textContent=channel.topic||"";$("#messageInput").placeholder="Message #"+channel.name;$("#messageInput").disabled=!!channel.read_only;$("#messageForm").querySelector("button[type=submit]").disabled=!!channel.read_only;$("#readOnlyLabel").hidden=!channel.read_only;
+    renderChannels(true);await loadMessages();stopPoll();state.poll=setInterval(loadMessages,2500);
+  }
+  function renderMessages(){
+    const list=$("#messagesList");
+    if(!state.messages.length){list.innerHTML='<div class="empty-chat">No messages yet. Start the conversation.</div>';return;}
+    list.innerHTML=state.messages.map(m=>{
+      const p=m.profiles||{},name=p.display_name||p.username||"CastDoo member",avatar=p.avatar_url||"";
+      const when=m.created_at?new Date(m.created_at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):"";
+      return '<article class="message-row"><div class="message-avatar">'+(avatar?'<img src="'+esc(avatar)+'" alt="">':esc(initials(name)))+'</div><div class="message-body"><div class="message-meta"><strong>'+esc(name)+'</strong><time>'+esc(when)+'</time></div><div class="message-content">'+esc(m.content||"")+'</div></div></article>';
+    }).join("");
+    list.scrollTop=list.scrollHeight;
+  }
+  async function loadMessages(){
+    if(!state.server||!state.channel||!joined(state.server.id))return;
+    try{const d=await api("list_messages",{server_id:state.server.id,channel_id:state.channel.id,limit:60});state.messages=d.messages||[];renderMessages();}
+    catch(e){messageStatus(e.message,true);}
+  }
+  async function joinServer(){
+    if(!state.server)return;
+    try{await api("join_server",{server_id:state.server.id});await loadServers();await openServer(state.server.id);}
+    catch(e){messageStatus(e.message,true);}
+  }
+  function openModal(title,body,submitLabel,submit){
+    const root=$("#modalRoot");root.innerHTML='<div class="modal-backdrop"><form class="modal-card" id="activeModal"><div class="modal-head"><h2>'+esc(title)+'</h2><button type="button" class="modal-close" data-modal-close>×</button></div>'+body+'<p class="modal-error" id="modalError"></p><div class="modal-actions"><button type="button" class="secondary-button" data-modal-close>Cancel</button><button class="primary-button" type="submit">'+esc(submitLabel)+'</button></div></form></div>';
+    const form=$("#activeModal");form.addEventListener("submit",async e=>{e.preventDefault();if(state.modalBusy)return;state.modalBusy=true;const btn=form.querySelector('[type=submit]');btn.disabled=true;try{await submit(new FormData(form));root.innerHTML="";}catch(err){$("#modalError").textContent=err.message;}finally{state.modalBusy=false;btn.disabled=false;}});
+    root.querySelectorAll("[data-modal-close]").forEach(b=>b.addEventListener("click",()=>root.innerHTML=""));
+    root.querySelector(".modal-backdrop").addEventListener("click",e=>{if(e.target.classList.contains("modal-backdrop"))root.innerHTML="";});
+  }
+  function createServerModal(){
+    openModal("Create a server",'<input class="modal-field" name="name" maxlength="80" minlength="2" placeholder="Server name" required><textarea class="modal-field" name="description" maxlength="500" rows="3" placeholder="Describe your community"></textarea><select class="modal-field" name="visibility"><option value="public">Public · Discoverable</option><option value="unlisted">Unlisted · Invite link only</option><option value="private">Private · Invite required</option></select>',"Create server",async fd=>{
+      const d=await api("create_server",{name:String(fd.get("name")||"").trim(),description:String(fd.get("description")||"").trim(),visibility:fd.get("visibility"),discoverable:fd.get("visibility")==="public"});await loadServers();await openServer(d.server.id);
+    });
+  }
+  function inviteModal(){
+    openModal("Join with an invite",'<input class="modal-field" name="code" maxlength="16" placeholder="Enter invite code" required>',"Join server",async fd=>{
+      const d=await api("join_invite",{code:String(fd.get("code")||"").trim().toUpperCase()});await loadServers();await openServer(d.server_id);
+    });
+  }
+  function settingsModal(){
+    if(!state.server)return;
+    const body='<label class="section-label">SERVER NAME</label><input class="modal-field" name="name" maxlength="80" value="'+esc(state.server.name)+'" required><label class="section-label">DESCRIPTION</label><textarea class="modal-field" name="description" maxlength="500" rows="2">'+esc(state.server.description||"")+'</textarea><div class="modal-actions"><button type="button" class="secondary-button" data-settings-action="invite">Create invite</button><button type="button" class="secondary-button" data-settings-action="category">Add category</button><button type="button" class="secondary-button" data-settings-action="role">Create role</button></div><div class="modal-actions"><button type="button" class="secondary-button" data-settings-action="leave">Leave server</button><button type="button" class="secondary-button" data-settings-action="delete" style="color:#ef7777">Delete server</button></div>';
+    openModal("Server settings",body,"Save changes",async fd=>{await api("update_server",{server_id:state.server.id,name:String(fd.get("name")||"").trim(),description:String(fd.get("description")||"").trim()});await openServer(state.server.id);});
+    $("#activeModal").querySelectorAll("[data-settings-action]").forEach(btn=>btn.addEventListener("click",async()=>{
+      const action=btn.dataset.settingsAction;try{
+        if(action==="invite"){const d=await api("create_invite",{server_id:state.server.id});const code=d.invite.code;await navigator.clipboard?.writeText(code);$("#modalError").textContent="Invite code "+code+" copied.";}
+        if(action==="category"){const name=prompt("Category name");if(name){await api("create_category",{server_id:state.server.id,name});await openServer(state.server.id);$("#modalRoot").innerHTML="";}}
+        if(action==="role"){const name=prompt("Role name");if(name){await api("create_role",{server_id:state.server.id,name,permissions:["View channels","Send messages"]});$("#modalError").textContent="Role created."}}
+        if(action==="leave"){if(!confirm("Leave this server?"))return;await api("leave_server",{server_id:state.server.id});$("#modalRoot").innerHTML="";await loadServers();showDiscover();}
+        if(action==="delete"){if(!confirm("Delete this server for everyone?"))return;await api("delete_server",{server_id:state.server.id});$("#modalRoot").innerHTML="";await loadServers();showDiscover();}
+      }catch(e){$("#modalError").textContent=e.message;}
+    }));
+  }
+  async function showMembers(){
+    if(!state.server)return;
+    try{const d=await api("list_members",{server_id:state.server.id});state.members=d.members||[];$("#membersList").innerHTML=state.members.map(m=>{const p=m.profiles||{},role=m.castdoo_server_roles||{},name=m.nickname||p.display_name||p.username||"Member";return '<div class="member-row">'+(p.avatar_url?'<img src="'+esc(p.avatar_url)+'" alt="">':'<div class="member-avatar">'+esc(initials(name))+'</div>')+'<div><strong>'+esc(name)+'</strong><small>'+esc(role.name||"Member")+'</small></div></div>';}).join("")||'<p class="inline-status">No members found.</p>';$("#membersPanel").classList.remove("hidden");}
+    catch(e){messageStatus(e.message,true);}
+  }
+  async function addChannel(categoryId){
+    const name=prompt("Channel name");if(!name)return;
+    try{await api("create_channel",{server_id:state.server.id,name,category_id:categoryId||null});await openServer(state.server.id);}
+    catch(e){messageStatus(e.message,true);}
+  }
+  async function handleAction(action){
+    try{
+      if(action==="create-server")createServerModal();
+      else if(action==="join-invite")inviteModal();
+      else if(action==="show-discover")showDiscover();
+      else if(action==="refresh")await loadServers();
+      else if(action==="join-server")await joinServer();
+      else if(action==="server-settings")settingsModal();
+      else if(action==="members")await showMembers();
+      else if(action==="close-members")$("#membersPanel").classList.add("hidden");
+      else if(action==="add-category"){const name=prompt("Category name");if(name){await api("create_category",{server_id:state.server.id,name});await openServer(state.server.id);}}
+      else if(action==="sign-out"){await state.auth.signOut();}
+    }catch(e){messageStatus(e.message,true);}
+  }
+  document.addEventListener("click",e=>{
+    const action=e.target.closest("[data-action]");if(action){handleAction(action.dataset.action);return;}
+    const server=e.target.closest("[data-server]");if(server){openServer(server.dataset.server);return;}
+    const channel=e.target.closest("[data-channel]");if(channel){selectChannel(channel.dataset.channel);return;}
+    const add=e.target.closest("[data-add-channel]");if(add){addChannel(add.dataset.addChannel);return;}
+  });
+  $("#serverSearch").addEventListener("input",e=>{state.search=e.target.value;renderDiscoverCards();});
+  $("#messageForm").addEventListener("submit",async e=>{
+    e.preventDefault();const input=$("#messageInput"),content=input.value.trim();if(!content||!state.server||!state.channel)return;
+    input.value="";
+    try{await api("send_message",{server_id:state.server.id,channel_id:state.channel.id,content});await loadMessages();}
+    catch(err){messageStatus(err.message,true);input.value=content;}
+  });
+  async function init(){
+    try{
+      if(!firebase.apps.length)firebase.initializeApp(FIREBASE_CONFIG);
+      state.auth=firebase.auth();
+      state.auth.onAuthStateChanged(async user=>{
+        state.user=user;
+        if(!user){stopPoll();$("#serverApp").classList.add("hidden");$("#authGate").classList.remove("hidden");gateStatus("Sign in with your Playovia Google account to continue.");return;}
+        showApp();await loadServers();
+        const invite=new URLSearchParams(location.search).get("invite");
+        if(invite){try{const d=await api("join_invite",{code:invite});history.replaceState({},"",location.pathname);await loadServers();await openServer(d.server_id);}catch(e){messageStatus(e.message,true);}}
+      });
+      $("#signInButton").addEventListener("click",signIn);
+    }catch(e){gateStatus("Playovia sign in could not start: "+e.message,true);}
+  }
+  init();
+})();
