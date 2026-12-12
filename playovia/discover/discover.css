@@ -167,3 +167,8 @@ html,body{width:100%!important;height:100%!important;min-height:100%!important;m
 
 /* Keep the signed-out gate visible: the full-screen app shell must respect .hidden. */
 #serverApp.server-app.hidden{display:none!important}
+
+/* Authentication gate must sit above the app shell and remain visible while signed out. */
+#authGate.auth-gate{position:fixed!important;inset:0!important;z-index:2001!important;width:100vw!important;height:100vh!important;height:100dvh!important;display:grid!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important}
+#authGate.auth-gate.hidden{display:none!important}
+#serverApp.server-app.hidden{display:none!important;visibility:hidden!important;pointer-events:none!important}
