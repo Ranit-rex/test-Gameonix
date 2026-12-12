@@ -87,6 +87,7 @@
   }
   function showExplore() {
     stopPolling();state.activeServer=null;state.activeChannel=null;
+    $("#server-settings").hidden=true;$("#server-members").hidden=true;$("#server-invite").hidden=true;
     $("#explore-view").hidden=false;$("#community-view").hidden=true;$("#channel-tree").hidden=true;
     $("#view-title").textContent="Explore communities";$("#view-subtitle").textContent="Find a place to play and talk";
     $("#workspace").classList.add("drawer-open");renderServers();renderCommunityCards();
