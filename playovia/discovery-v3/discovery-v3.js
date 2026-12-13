@@ -7,7 +7,7 @@ const CONFIG = {
   googleClientId: "464964505379-adhjuamik8b98s9fhmg0ggpmbm6q12d9.apps.googleusercontent.com"
 };
 const $ = id => document.getElementById(id);
-const state = {session:null,profileName:"Player",mode:"for_you",query:"",cursor:null,hasMore:true,loading:false,pendingReset:false,activePost:null,seen:new Set(),searchTimer:null,googleInitialized:false,threadPollTimer:null};
+const state = {session:null,profileName:"Player",currentProfileId:"",mode:"for_you",query:"",cursor:null,hasMore:true,loading:false,pendingReset:false,activePost:null,seen:new Set(),searchTimer:null,googleInitialized:false,threadPollTimer:null,posts:[],view:"feed",profilePage:0,profileId:"",feedSnapshot:null,feedScrollY:0};
 const safe = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const initials = value => (String(value || "P").trim()[0] || "P").toUpperCase();
 const setStatus = (id,message,error=false) => { const el=$(id); if(el){el.textContent=message||"";el.classList.toggle("error",!!error);} };
@@ -57,7 +57,8 @@ function enterApp(){
  $("auth-gate").hidden=true;$("discovery-app").hidden=false;
  const name=state.session?.displayName||state.session?.email?.split("@")[0]||"Player";state.profileName=name;
  $("user-name").textContent=name;$("user-avatar").textContent=initials(name);$("composer-avatar").textContent=initials(name);
- loadFeed(true).catch(e=>setStatus("feed-status",e.message,true));
+ api("discovery_my_profile").then(result=>{state.currentProfileId=result.profile?.id||"";}).catch(()=>{});
+ restoreCachedFeed().then(restored=>{if(!restored)loadFeed(true).catch(e=>setStatus("feed-status",e.message,true));});
 }
 function logout(){state.session=null;sessionStorage.removeItem("castdoo.discovery.v3.session");$("discovery-app").hidden=true;$("auth-gate").hidden=false;setStatus("auth-message","Sign in with your CastDoo account. Discovery is currently in private beta.");}
 async function signInEmail(event){
@@ -93,8 +94,10 @@ function postHtml(post){
  const author=post.author||{},name=author.display_name||author.username||"CastDoo creator";
  const handle=author.username?"@"+author.username:(author.public_id?"ID "+author.public_id:"");
  const body=safe(post.body||"").replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
- const liked=!!post.liked_by_me;
- return '<article class="post" data-post-id="'+safe(post.id)+'">'+avatarHtml(author)+'<div class="post-main"><div class="post-head"><strong class="post-name">'+safe(name)+'</strong><span class="post-handle">'+safe(handle)+'</span><span class="post-dot">·</span><time class="post-time">'+safe(timeLabel(post.created_at))+'</time><button class="post-menu" type="button" data-report="'+safe(post.id)+'" aria-label="Report post">···</button></div><div class="post-body">'+body+'</div><div class="post-actions"><button class="post-action '+(liked?"liked":"")+'" type="button" data-like="'+safe(post.id)+'"><span>'+(liked?"♥":"♡")+'</span><b>'+Number(post.like_count||0)+'</b></button><button class="post-action" type="button" data-reply="'+safe(post.id)+'"><span>↩</span><b>'+Number(post.reply_count||0)+' · Discuss</b></button><button class="post-action" type="button" data-share="'+safe(post.id)+'"><span>↗</span><b>Share</b></button></div></div></article>';
+ const liked=!!post.liked_by_me,own=!!state.currentProfileId&&post.author_profile_id===state.currentProfileId;
+ const follow=own?"":'<button class="follow-inline '+(post.is_following?"following":"")+'" type="button" data-follow="'+safe(post.author_profile_id)+'" data-following="'+(post.is_following?"1":"0")+'">'+(post.is_following?"Following":"Follow")+'</button>';
+ const menu=own?'<button class="post-menu" type="button" data-delete="'+safe(post.id)+'" aria-label="Delete post">···</button>':'<button class="post-menu" type="button" data-report="'+safe(post.id)+'" aria-label="Report post">···</button>';
+ return '<article class="post" data-post-id="'+safe(post.id)+'">'+avatarHtml(author)+'<div class="post-main"><div class="post-head"><button class="creator-link" type="button" data-creator="'+safe(author.public_id||"")+'"><strong class="post-name">'+safe(name)+'</strong><span class="post-handle">'+safe(handle)+'</span></button>'+follow+'<span class="post-dot">·</span><time class="post-time">'+safe(timeLabel(post.created_at))+'</time>'+menu+'</div><div class="post-body">'+body+'</div><div class="post-actions"><button class="post-action '+(liked?"liked":"")+'" type="button" data-like="'+safe(post.id)+'"><span>'+(liked?"♥":"♡")+'</span><b>'+Number(post.like_count||0)+'</b></button><button class="post-action" type="button" data-reply="'+safe(post.id)+'"><span>↩</span><b>'+Number(post.reply_count||0)+' · Discuss</b></button><button class="post-action" type="button" data-share="'+safe(post.id)+'"><span>↗</span><b>Share</b></button></div></div></article>';
 }
 function observePosts(){
  if(!("IntersectionObserver" in window))return;
@@ -109,23 +112,103 @@ function renderEmpty(){
  $("feed").innerHTML='<div class="empty-feed"><h2>'+(state.query?"No matching posts":"Your feed is just getting started")+'</h2><p>'+(state.query?"Try a different name, topic or phrase.":"Share the first idea or question. New conversations will appear here as the community grows.")+'</p><button type="button" id="empty-compose">Write the first post ↗</button></div>';
  $("empty-compose")?.addEventListener("click",()=>$("post-body").focus());
 }
+function renderPostCards(posts,append=true){
+ const feed=$("feed");if(!append)feed.innerHTML="";
+ for(let i=0;i<posts.length;i+=5){
+  const group=posts.slice(i,i+5);if(!group.length)continue;
+  const card=document.createElement("section");card.className="feed-card";
+  card.innerHTML=group.map(postHtml).join("");
+  feed.appendChild(card);
+ }
+ observePosts();
+}
+async function cacheDb(){
+ return await new Promise((resolve,reject)=>{
+  const request=indexedDB.open("castdoo-discovery-v3",1);
+  request.onupgradeneeded=()=>request.result.createObjectStore("feeds",{keyPath:"key"});
+  request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
+ });
+}
+async function saveFeedCache(){
+ if(!state.session||!window.indexedDB)return;
+ try{const db=await cacheDb(),tx=db.transaction("feeds","readwrite");
+ tx.objectStore("feeds").put({key:(state.session.email||"account")+"|"+state.mode+"|"+state.query,posts:state.posts,cursor:state.cursor,hasMore:state.hasMore,mode:state.mode,query:state.query,scrollY:window.scrollY,updatedAt:Date.now()});
+ }catch(_){}
+}
+async function restoreCachedFeed(){
+ if(!state.session||!window.indexedDB)return false;
+ try{
+  const db=await cacheDb(),key=(state.session.email||"account")+"|"+state.mode+"|"+state.query;
+  const cached=await new Promise((resolve,reject)=>{const tx=db.transaction("feeds","readonly"),req=tx.objectStore("feeds").get(key);req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>reject(req.error);});
+  if(!cached||!Array.isArray(cached.posts)||!cached.posts.length)return false;
+  state.posts=cached.posts;state.cursor=cached.cursor||null;state.hasMore=!!cached.hasMore;
+  renderPostCards(state.posts,false);
+  requestAnimationFrame(()=>window.scrollTo(0,Number(cached.scrollY)||0));
+  return true;
+ }catch(_){return false;}
+}
 async function loadFeed(reset=false){
  if(state.loading){if(reset)state.pendingReset=true;return;}
  if(!reset&&(!state.hasMore||!state.cursor))return;
  state.loading=true;$("loading-more").hidden=false;
- if(reset){state.cursor=null;state.hasMore=true;$("feed").innerHTML='<div class="skeleton-post"><i></i><div><b></b><span></span><span></span></div></div><div class="skeleton-post"><i></i><div><b></b><span></span><span></span></div></div>';setStatus("feed-status","");}
+ if(reset){state.cursor=null;state.hasMore=true;state.posts=[];$("feed").innerHTML='<div class="skeleton-post"><i></i><div><b></b><span></span><span></span></div></div><div class="skeleton-post"><i></i><div><b></b><span></span><span></span></div></div>';setStatus("feed-status","");}
  try{
   const payload={mode:state.mode,query:state.query};if(!reset)payload.cursor=state.cursor;
   const data=await api("discovery_feed",payload),posts=Array.isArray(data.posts)?data.posts:[];
-  if(reset)$("feed").innerHTML="";
-  if(posts.length){$("feed").insertAdjacentHTML("beforeend",posts.map(postHtml).join(""));observePosts();}
-  else if(reset)renderEmpty();
+  if(reset){state.posts=posts;renderPostCards(posts,false);}
+  else{
+   const known=new Set(state.posts.map(p=>p.id));const fresh=posts.filter(p=>!known.has(p.id));
+   state.posts.push(...fresh);renderPostCards(fresh,true);
+  }
   state.cursor=data.next_cursor||null;state.hasMore=!!data.has_more&&!!state.cursor;
   setStatus("feed-status",posts.length?"":(state.query?"No matching posts.":""));
-  if(!state.hasMore&&posts.length&&!reset){$("loading-more").hidden=true;const end=document.createElement("p");end.className="feed-status";end.style.textAlign="center";end.style.padding="20px";end.textContent="You're all caught up."; $("feed").appendChild(end);}
+  if(!state.hasMore&&state.posts.length&&!reset){$("loading-more").hidden=true;const end=document.createElement("p");end.className="feed-status";end.style.textAlign="center";end.style.padding="20px";end.textContent="You're all caught up.";$("feed").appendChild(end);}
+  await saveFeedCache();
+  if(reset)window.scrollTo(0,0);
+  if(!state.posts.length&&reset)renderEmpty();
  }catch(e){setStatus("feed-status",e.message,true);if(reset)$("feed").innerHTML='<div class="empty-feed"><h2>Could not load Discovery</h2><p>'+safe(e.message)+'</p><button id="retry-feed" type="button">Try again</button></div>';$("retry-feed")?.addEventListener("click",()=>loadFeed(true));}
  finally{state.loading=false;$("loading-more").hidden=true;if(state.pendingReset){state.pendingReset=false;loadFeed(true);}}
 }
+async function followCreator(profileId,button){
+ if(!profileId)return;const following=button.dataset.following==="1";button.disabled=true;
+ try{
+  await api(following?"unfollow":"follow",{target_profile_id:profileId});
+  button.dataset.following=following?"0":"1";button.textContent=following?"Follow":"Following";button.classList.toggle("following",!following);
+  state.posts.forEach(post=>{if(post.author_profile_id===profileId)post.is_following=!following;});
+  await saveFeedCache();
+ }catch(e){setStatus("feed-status",e.message,true);}finally{button.disabled=false;}
+}
+async function deletePost(id){
+ if(!confirm("Delete this post? This cannot be undone."))return;
+ try{await api("discovery_delete_post",{post_id:id});state.posts=state.posts.filter(post=>post.id!==id);document.querySelector('[data-post-id="'+CSS.escape(id)+'"]')?.remove();await saveFeedCache();setStatus("feed-status","Post deleted.");}
+ catch(e){setStatus("feed-status",e.message,true);}
+}
+async function openCreator(publicId){
+ if(!publicId)return;
+ state.feedSnapshot={html:$("feed").innerHTML,posts:state.posts,cursor:state.cursor,hasMore:state.hasMore,scrollY:window.scrollY,mode:state.mode,query:state.query};
+ history.pushState({view:"creator",publicId},"","?creator="+encodeURIComponent(publicId));
+ setStatus("feed-status","Loading creator…");$("feed").innerHTML="";
+ $("composer").hidden=true;$("search-row").hidden=true;$("feed-tabs").hidden=true;
+ $("profile-back").hidden=false;$("page-title").textContent="Creator";$("page-description").textContent="Posts from this creator";
+ try{
+  const result=await api("creator_profile",{public_id:publicId}),profile=result.profile;
+  if(!profile)throw new Error("Creator not found.");
+  $("page-title").textContent=profile.display_name||profile.username||"Creator";
+  $("page-description").textContent="@"+(profile.username||"creator")+" · "+Number(profile.followers_count||0)+" followers";
+  const posts=await api("discovery_profile_posts",{profile_id:profile.id,page:0});
+  state.view="creator";state.profileId=profile.id;state.profilePage=0;state.posts=posts.posts||[];
+  renderPostCards(state.posts,false);setStatus("feed-status",state.posts.length?"":"This creator has not posted yet.");
+ }catch(e){setStatus("feed-status",e.message,true);}
+}
+function returnToFeed(){
+ if(state.feedSnapshot){
+  $("feed").innerHTML=state.feedSnapshot.html;state.posts=state.feedSnapshot.posts;state.cursor=state.feedSnapshot.cursor;state.hasMore=state.feedSnapshot.hasMore;state.mode=state.feedSnapshot.mode;state.query=state.feedSnapshot.query;
+  $("composer").hidden=false;$("search-row").hidden=false;$("feed-tabs").hidden=false;$("profile-back").hidden=true;
+  $("page-title").textContent="Discovery";$("page-description").textContent="Ideas, creators and conversations in one place.";
+  state.view="feed";state.feedSnapshot=null;history.pushState({view:"feed"},"",location.pathname);requestAnimationFrame(()=>window.scrollTo(0,state.feedScrollY));
+ }
+}
+
 async function publishPost(){
  const body=$("post-body").value.trim();if(!body)return;
  const button=$("publish-post");button.disabled=true;button.textContent="Posting…";
@@ -180,6 +263,10 @@ function bind(){
  $("publish-post").addEventListener("click",publishPost);
  $("post-body").addEventListener("input",()=>{$("character-count").textContent=$("post-body").value.length.toLocaleString()+" / 2,000";$("publish-post").disabled=!$("post-body").value.trim();});
  $("refresh-feed").addEventListener("click",()=>loadFeed(true));
+ $("profile-back").addEventListener("click",returnToFeed);
+ window.addEventListener("scroll",()=>{if(state.view==="feed")saveFeedCache();},{passive:true});
+ window.addEventListener("pagehide",()=>saveFeedCache());
+ window.addEventListener("popstate",event=>{if(state.view==="creator")returnToFeed();});
  $("sign-out").addEventListener("click",logout);
  $("close-thread").addEventListener("click",()=>$("thread-dialog").close());
  $("thread-dialog").addEventListener("close",()=>{if(state.threadPollTimer)clearInterval(state.threadPollTimer);state.threadPollTimer=null;state.activePost=null;});
@@ -191,6 +278,9 @@ function bind(){
   const like=event.target.closest("[data-like]");if(like){likePost(like.dataset.like,like);return;}
   const reply=event.target.closest("[data-reply]");if(reply){openThread(reply.dataset.reply);return;}
   const share=event.target.closest("[data-share]");if(share){sharePost(share.dataset.share);return;}
+  const follow=event.target.closest("[data-follow]");if(follow){followCreator(follow.dataset.follow,follow);return;}
+  const del=event.target.closest("[data-delete]");if(del){deletePost(del.dataset.delete);return;}
+  const creator=event.target.closest("[data-creator]");if(creator){openCreator(creator.dataset.creator);return;}
   const report=event.target.closest("[data-report]");if(report){reportPost(report.dataset.report);}
  });
  const sentinelObserver=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)&&state.hasMore&&!state.loading)loadFeed(false);},{rootMargin:"500px 0px"});
