@@ -37,6 +37,14 @@ jobs:
       - name: Check R2 media adapter health
         run: |
           curl --fail --silent --show-error https://castdoo-data-api.castdoo-dc.workers.dev/health | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const x=JSON.parse(s);if(x.status!=='ok'||x.storage!=='R2')process.exit(1);console.log('R2 media adapter healthy.')})"
+      - name: Check unified CastDoo API health and storage configuration
+        run: |
+          curl --fail --silent --show-error --request POST \
+            --header 'Content-Type: application/json' \
+            --header 'apikey: sb_publishable_eVyq1r7UnEUrLueXXIhGDw_0R5pyo6S' \
+            --data '{"action":"health"}' \
+            https://fugpeyjaxilvosneiuzf.supabase.co/functions/v1/castdoo-api |
+            node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const x=JSON.parse(s);for(const k of ['ok','database','auth_configured','r2_configured'])if(x[k]!==true){console.error('CastDoo API health check failed:',k,x);process.exit(1)}console.log('Unified API, Neon, Auth and R2 are configured.')})"
       - name: Check unified CastDoo API media upload requires authentication
         run: |
           status=$(curl --silent --show-error --output /tmp/discovery-media-auth.json --write-out '%{http_code}' --request POST --header 'Content-Type: image/png' --data-binary '' https://fugpeyjaxilvosneiuzf.supabase.co/functions/v1/castdoo-api/media/upload)
