@@ -53,12 +53,13 @@ async function api(action,payload={}){
  if(!r.ok)throw new Error(d.message||d.error||"Discovery request failed.");
  return d;
 }
-function enterApp(){
+async function enterApp(){
  $("auth-gate").hidden=true;$("discovery-app").hidden=false;
  const name=state.session?.displayName||state.session?.email?.split("@")[0]||"Player";state.profileName=name;
  $("user-name").textContent=name;$("user-avatar").textContent=initials(name);$("composer-avatar").textContent=initials(name);
- api("discovery_my_profile").then(result=>{state.currentProfileId=result.profile?.id||"";}).catch(()=>{});
- restoreCachedFeed().then(restored=>{if(!restored)loadFeed(true).catch(e=>setStatus("feed-status",e.message,true));});
+ try{const result=await api("discovery_my_profile");state.currentProfileId=result.profile?.id||"";}catch(_){}
+ const restored=await restoreCachedFeed();
+ if(!restored)loadFeed(true).catch(e=>setStatus("feed-status",e.message,true));
 }
 function logout(){state.session=null;sessionStorage.removeItem("castdoo.discovery.v3.session");$("discovery-app").hidden=true;$("auth-gate").hidden=false;setStatus("auth-message","Sign in with your CastDoo account. Discovery is currently in private beta.");}
 async function signInEmail(event){
@@ -185,7 +186,7 @@ async function deletePost(id){
 }
 async function openCreator(publicId){
  if(!publicId)return;
- state.feedSnapshot={html:$("feed").innerHTML,posts:state.posts,cursor:state.cursor,hasMore:state.hasMore,scrollY:window.scrollY,mode:state.mode,query:state.query};
+ state.feedScrollY=window.scrollY;state.feedSnapshot={html:$("feed").innerHTML,posts:state.posts,cursor:state.cursor,hasMore:state.hasMore,scrollY:state.feedScrollY,mode:state.mode,query:state.query};state.view="creator";
  history.pushState({view:"creator",publicId},"","?creator="+encodeURIComponent(publicId));
  setStatus("feed-status","Loading creator…");$("feed").innerHTML="";
  $("composer").hidden=true;$("search-row").hidden=true;$("feed-tabs").hidden=true;
@@ -200,19 +201,26 @@ async function openCreator(publicId){
   renderPostCards(state.posts,false);setStatus("feed-status",state.posts.length?"":"This creator has not posted yet.");
  }catch(e){setStatus("feed-status",e.message,true);}
 }
+async function loadCreatorMore(){
+ if(state.loading||!state.profileHasMore||!state.profileId)return;state.loading=true;$("loading-more").hidden=false;
+ try{const result=await api("discovery_profile_posts",{profile_id:state.profileId,page:++state.profilePage});const fresh=(result.posts||[]).filter(p=>!state.posts.some(old=>old.id===p.id));state.posts.push(...fresh);renderPostCards(fresh,true);state.profileHasMore=!!result.has_more;}
+ catch(e){setStatus("feed-status",e.message,true);}finally{state.loading=false;$("loading-more").hidden=true;}
+}
 function returnToFeed(){
  if(state.feedSnapshot){
   $("feed").innerHTML=state.feedSnapshot.html;state.posts=state.feedSnapshot.posts;state.cursor=state.feedSnapshot.cursor;state.hasMore=state.feedSnapshot.hasMore;state.mode=state.feedSnapshot.mode;state.query=state.feedSnapshot.query;
   $("composer").hidden=false;$("search-row").hidden=false;$("feed-tabs").hidden=false;$("profile-back").hidden=true;
   $("page-title").textContent="Discovery";$("page-description").textContent="Ideas, creators and conversations in one place.";
-  state.view="feed";state.feedSnapshot=null;history.pushState({view:"feed"},"",location.pathname);requestAnimationFrame(()=>window.scrollTo(0,state.feedScrollY));
+  const y=state.feedSnapshot.scrollY;state.view="feed";state.feedSnapshot=null;history.replaceState({view:"feed"},"",location.pathname);requestAnimationFrame(()=>window.scrollTo(0,y));
  }
 }
 
 async function publishPost(){
  const body=$("post-body").value.trim();if(!body)return;
  const button=$("publish-post");button.disabled=true;button.textContent="Posting…";
- try{await api("discovery_create_post",{body});$("post-body").value="";$("character-count").textContent="0 / 2,000";await loadFeed(true);}
+ try{const result=await api("discovery_create_post",{body});$("post-body").value="";$("character-count").textContent="0 / 2,000";
+  if(result.post){state.posts.unshift({...result.post,author_profile_id:state.currentProfileId,liked_by_me:false,like_count:0,reply_count:0,is_following:false});renderPostCards(state.posts,false);window.scrollTo(0,0);await saveFeedCache();}
+ }
  catch(e){setStatus("feed-status",e.message,true);}
  finally{button.disabled=false;button.innerHTML='Post <span>↗</span>';}
 }
@@ -243,7 +251,7 @@ async function openThread(id){
 async function sendReply(event){
  event.preventDefault();const body=$("reply-body").value.trim();if(!body||!state.activePost)return;
  $("send-reply").disabled=true;
- try{await api("discovery_reply",{post_id:state.activePost,body});$("reply-body").value="";await openThread(state.activePost);await loadFeed(true);}
+ try{await api("discovery_reply",{post_id:state.activePost,body});$("reply-body").value="";const item=state.posts.find(p=>p.id===state.activePost);if(item)item.reply_count=Number(item.reply_count||0)+1;await openThread(state.activePost);await saveFeedCache();}
  catch(e){$("reply-list").innerHTML='<p class="reply-empty">'+safe(e.message)+'</p>';}
  finally{$("send-reply").disabled=false;}
 }
@@ -263,7 +271,7 @@ function bind(){
  $("publish-post").addEventListener("click",publishPost);
  $("post-body").addEventListener("input",()=>{$("character-count").textContent=$("post-body").value.length.toLocaleString()+" / 2,000";$("publish-post").disabled=!$("post-body").value.trim();});
  $("refresh-feed").addEventListener("click",()=>loadFeed(true));
- $("profile-back").addEventListener("click",returnToFeed);
+ $("profile-back").addEventListener("click",()=>history.back());
  window.addEventListener("scroll",()=>{if(state.view==="feed")saveFeedCache();},{passive:true});
  window.addEventListener("pagehide",()=>saveFeedCache());
  window.addEventListener("popstate",event=>{if(state.view==="creator")returnToFeed();});
@@ -283,7 +291,7 @@ function bind(){
   const creator=event.target.closest("[data-creator]");if(creator){openCreator(creator.dataset.creator);return;}
   const report=event.target.closest("[data-report]");if(report){reportPost(report.dataset.report);}
  });
- const sentinelObserver=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)&&state.hasMore&&!state.loading)loadFeed(false);},{rootMargin:"500px 0px"});
+ const sentinelObserver=new IntersectionObserver(entries=>{if(!entries.some(e=>e.isIntersecting)||state.loading)return;if(state.view==="creator")loadCreatorMore();else if(state.hasMore)loadFeed(false);},{rootMargin:"500px 0px"});
  sentinelObserver.observe($("feed-sentinel"));
 }
 async function initialise(){
