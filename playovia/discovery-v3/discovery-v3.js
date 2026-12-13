@@ -7,7 +7,7 @@ const CONFIG = {
   googleClientId: "464964505379-adhjuamik8b98s9fhmg0ggpmbm6q12d9.apps.googleusercontent.com"
 };
 const $ = id => document.getElementById(id);
-const state = {session:null,profileName:"Player",mode:"for_you",query:"",cursor:null,hasMore:true,loading:false,activePost:null,seen:new Set(),searchTimer:null};
+const state = {session:null,profileName:"Player",mode:"for_you",query:"",cursor:null,hasMore:true,loading:false,pendingReset:false,activePost:null,seen:new Set(),searchTimer:null,googleInitialized:false};
 const safe = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const initials = value => (String(value || "P").trim()[0] || "P").toUpperCase();
 const setStatus = (id,message,error=false) => { const el=$(id); if(el){el.textContent=message||"";el.classList.toggle("error",!!error);} };
@@ -69,7 +69,8 @@ async function signInEmail(event){
  }catch(e){setStatus("auth-message",e.message,true);}finally{button.disabled=false;}
 }
 function initGoogle(){
- if(!window.google?.accounts?.id)return;
+ if(state.googleInitialized||!window.google?.accounts?.id)return;
+ state.googleInitialized=true;
  google.accounts.id.initialize({client_id:CONFIG.googleClientId,callback:async response=>{
   const button=$("google-sign-in");setStatus("auth-message","Checking your account…");
   try{const session=await googleCredential(response.credential);storeSession(session);await api("discovery_feed",{mode:"for_you"});enterApp();}
@@ -109,7 +110,7 @@ function renderEmpty(){
  $("empty-compose")?.addEventListener("click",()=>$("post-body").focus());
 }
 async function loadFeed(reset=false){
- if(state.loading)return;
+ if(state.loading){if(reset)state.pendingReset=true;return;}
  if(!reset&&(!state.hasMore||!state.cursor))return;
  state.loading=true;$("loading-more").hidden=false;
  if(reset){state.cursor=null;state.hasMore=true;$("feed").innerHTML='<div class="skeleton-post"><i></i><div><b></b><span></span><span></span></div></div><div class="skeleton-post"><i></i><div><b></b><span></span><span></span></div></div>';setStatus("feed-status","");}
@@ -123,7 +124,7 @@ async function loadFeed(reset=false){
   setStatus("feed-status",posts.length?"":(state.query?"No matching posts.":""));
   if(!state.hasMore&&posts.length&&!reset){$("loading-more").hidden=true;const end=document.createElement("p");end.className="feed-status";end.style.textAlign="center";end.style.padding="20px";end.textContent="You're all caught up."; $("feed").appendChild(end);}
  }catch(e){setStatus("feed-status",e.message,true);if(reset)$("feed").innerHTML='<div class="empty-feed"><h2>Could not load Discovery</h2><p>'+safe(e.message)+'</p><button id="retry-feed" type="button">Try again</button></div>';$("retry-feed")?.addEventListener("click",()=>loadFeed(true));}
- finally{state.loading=false;$("loading-more").hidden=true;}
+ finally{state.loading=false;$("loading-more").hidden=true;if(state.pendingReset){state.pendingReset=false;loadFeed(true);}}
 }
 async function publishPost(){
  const body=$("post-body").value.trim();if(!body)return;
@@ -143,7 +144,7 @@ function replyHtml(reply){
 }
 async function openThread(id){
  state.activePost=id;$("thread-root").innerHTML="";$("reply-list").innerHTML='<p class="reply-empty">Loading replies…</p>';$("reply-body").value="";
- $("thread-dialog").showModal();
+ if(!$("thread-dialog").open)$("thread-dialog").showModal();
  try{
   const postEl=document.querySelector('[data-post-id="'+CSS.escape(id)+'"]');if(postEl)$("thread-root").innerHTML=postEl.outerHTML;
   const data=await api("discovery_replies",{post_id:id}),replies=Array.isArray(data.replies)?data.replies:[];
