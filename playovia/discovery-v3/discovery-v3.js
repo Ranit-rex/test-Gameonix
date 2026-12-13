@@ -7,7 +7,7 @@ const CONFIG = {
   googleClientId: "464964505379-adhjuamik8b98s9fhmg0ggpmbm6q12d9.apps.googleusercontent.com"
 };
 const $ = id => document.getElementById(id);
-const state = {session:null,profileName:"Player",mode:"for_you",query:"",cursor:null,hasMore:true,loading:false,pendingReset:false,activePost:null,seen:new Set(),searchTimer:null,googleInitialized:false};
+const state = {session:null,profileName:"Player",mode:"for_you",query:"",cursor:null,hasMore:true,loading:false,pendingReset:false,activePost:null,seen:new Set(),searchTimer:null,googleInitialized:false,threadPollTimer:null};
 const safe = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const initials = value => (String(value || "P").trim()[0] || "P").toUpperCase();
 const setStatus = (id,message,error=false) => { const el=$(id); if(el){el.textContent=message||"";el.classList.toggle("error",!!error);} };
@@ -142,14 +142,20 @@ function replyHtml(reply){
  const author=reply.author||{},name=author.display_name||author.username||"CastDoo creator";
  return '<article class="reply">'+avatarHtml(author,true)+'<div class="reply-content"><div class="reply-head"><strong>'+safe(name)+'</strong><span>@'+safe(author.username||"creator")+'</span><span>· '+safe(timeLabel(reply.created_at))+'</span></div><p class="reply-body">'+safe(reply.body||"")+'</p></div></article>';
 }
-async function openThread(id){
- state.activePost=id;$("thread-root").innerHTML="";$("reply-list").innerHTML='<p class="reply-empty">Loading replies…</p>';$("reply-body").value="";
- if(!$("thread-dialog").open)$("thread-dialog").showModal();
+async function refreshThreadReplies(id){
+ if(!id||state.activePost!==id)return;
  try{
-  const postEl=document.querySelector('[data-post-id="'+CSS.escape(id)+'"]');if(postEl)$("thread-root").innerHTML=postEl.outerHTML;
   const data=await api("discovery_replies",{post_id:id}),replies=Array.isArray(data.replies)?data.replies:[];
   $("reply-list").innerHTML=replies.length?replies.map(replyHtml).join(""):'<p class="reply-empty">No replies yet. Start the conversation.</p>';
  }catch(e){$("reply-list").innerHTML='<p class="reply-empty">'+safe(e.message)+'</p>';}
+}
+async function openThread(id){
+ state.activePost=id;$("thread-root").innerHTML="";$("reply-list").innerHTML='<p class="reply-empty">Loading replies…</p>';$("reply-body").value="";
+ if(!$("thread-dialog").open)$("thread-dialog").showModal();
+ const postEl=document.querySelector('[data-post-id="'+CSS.escape(id)+'"]');if(postEl)$("thread-root").innerHTML=postEl.outerHTML;
+ await refreshThreadReplies(id);
+ if(state.threadPollTimer)clearInterval(state.threadPollTimer);
+ state.threadPollTimer=setInterval(()=>{if($("thread-dialog").open)refreshThreadReplies(id);},10000);
 }
 async function sendReply(event){
  event.preventDefault();const body=$("reply-body").value.trim();if(!body||!state.activePost)return;
@@ -176,6 +182,7 @@ function bind(){
  $("refresh-feed").addEventListener("click",()=>loadFeed(true));
  $("sign-out").addEventListener("click",logout);
  $("close-thread").addEventListener("click",()=>$("thread-dialog").close());
+ $("thread-dialog").addEventListener("close",()=>{if(state.threadPollTimer)clearInterval(state.threadPollTimer);state.threadPollTimer=null;state.activePost=null;});
  $("reply-form").addEventListener("submit",sendReply);
  $("feed-search").addEventListener("input",event=>{state.query=event.target.value.trim();$("clear-search").hidden=!event.target.value;clearTimeout(state.searchTimer);state.searchTimer=setTimeout(()=>loadFeed(true),350);});
  $("clear-search").addEventListener("click",()=>{$("feed-search").value="";state.query="";$("clear-search").hidden=true;loadFeed(true);});
