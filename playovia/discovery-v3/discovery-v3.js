@@ -4,6 +4,7 @@
 const CONFIG = {
   api: "https://fugpeyjaxilvosneiuzf.supabase.co/functions/v1/castdoo-api",
   key: "sb_publishable_eVyq1r7UnEUrLueXXIhGDw_0R5pyo6S",
+  authKey: "sb_publishable_E0oh5JkKpt69FrB4_1V_AQ_9uXgOgVr",
   firebaseApiKey: "AIzaSyBuNI9MYuqU341vJRiZ0liOihad_N3XkEY",
   googleClientId: "464964505379-adhjuamik8b98s9fhmg0ggpmbm6q12d9.apps.googleusercontent.com",
 };
@@ -20,7 +21,7 @@ async function firebasePassword(email,password){
  return {provider:"firebase",token:d.idToken,refreshToken:d.refreshToken,expiresAt:Date.now()+Number(d.expiresIn||3600)*1000,email:d.email,displayName:d.displayName||""};
 }
 async function supabasePassword(email,password){
- const r=await fetch("https://gpqvxqtqqsqfheecermk.supabase.co/auth/v1/token?grant_type=password",{method:"POST",headers:{"content-type":"application/json",apikey:CONFIG.key},body:JSON.stringify({email,password})});
+ const r=await fetch("https://gpqvxqtqqsqfheecermk.supabase.co/auth/v1/token?grant_type=password",{method:"POST",headers:{"content-type":"application/json",apikey:CONFIG.authKey},body:JSON.stringify({email,password})});
  const d=await r.json();if(!r.ok)throw new Error(d.msg||d.message||d.error_description||"SUPABASE_SIGN_IN_FAILED");
  return {provider:"supabase",token:d.access_token,refreshToken:d.refresh_token,expiresAt:Date.now()+Number(d.expires_in||3600)*1000,email:d.user?.email||email,displayName:d.user?.user_metadata?.display_name||""};
 }
@@ -40,7 +41,7 @@ async function refreshSession(){
    d=await r.json();if(!r.ok)throw new Error("SESSION_EXPIRED");
    storeSession({...s,token:d.id_token,refreshToken:d.refresh_token,expiresAt:Date.now()+Number(d.expires_in||3600)*1000});
   }else{
-   const r=await fetch("https://gpqvxqtqqsqfheecermk.supabase.co/auth/v1/token?grant_type=refresh_token",{method:"POST",headers:{"content-type":"application/json",apikey:CONFIG.key},body:JSON.stringify({refresh_token:s.refreshToken})});
+   const r=await fetch("https://gpqvxqtqqsqfheecermk.supabase.co/auth/v1/token?grant_type=refresh_token",{method:"POST",headers:{"content-type":"application/json",apikey:CONFIG.authKey},body:JSON.stringify({refresh_token:s.refreshToken})});
    d=await r.json();if(!r.ok)throw new Error("SESSION_EXPIRED");
    storeSession({...s,token:d.access_token,refreshToken:d.refresh_token,expiresAt:Date.now()+Number(d.expires_in||3600)*1000});
   }
