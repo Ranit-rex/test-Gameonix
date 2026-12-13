@@ -79,6 +79,9 @@
       <div id="composer-avatar" class="user-avatar">P</div>
       <div class="composer-main">
         <textarea id="post-body" rows="2" maxlength="2000" placeholder="What would you like to share?"></textarea>
+        <input id="media-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm" hidden>
+        <div class="composer-media-tools"><button id="add-media" class="media-button" type="button">＋ Add photo or video</button><button id="remove-media" class="media-remove" type="button" hidden>Remove</button><span id="media-status" role="status" aria-live="polite"></span></div>
+        <div id="media-preview" class="media-preview" hidden></div>
         <div class="composer-footer"><span id="character-count">0 / 2,000</span><button id="publish-post" class="primary-button" type="button" disabled>Post <span>↗</span></button></div>
       </div>
     </section>
