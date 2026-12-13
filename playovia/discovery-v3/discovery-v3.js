@@ -21,9 +21,10 @@ async function firebasePassword(email,password){
  return {provider:"firebase",token:d.idToken,refreshToken:d.refreshToken,expiresAt:Date.now()+Number(d.expiresIn||3600)*1000,email:d.email,displayName:d.displayName||""};
 }
 async function supabasePassword(email,password){
- const r=await fetch("https://gpqvxqtqqsqfheecermk.supabase.co/auth/v1/token?grant_type=password",{method:"POST",headers:{"content-type":"application/json",apikey:CONFIG.authKey},body:JSON.stringify({email,password})});
- const d=await r.json();if(!r.ok)throw new Error(d.msg||d.message||d.error_description||"SUPABASE_SIGN_IN_FAILED");
- return {provider:"supabase",token:d.access_token,refreshToken:d.refresh_token,expiresAt:Date.now()+Number(d.expires_in||3600)*1000,email:d.user?.email||email,displayName:d.user?.user_metadata?.display_name||""};
+ const r=await fetch("https://gpqvxqtqqsqfheecermk.supabase.co/functions/v1/castdoo-social",{method:"POST",headers:{"content-type":"application/json",apikey:CONFIG.authKey},body:JSON.stringify({action:"login",identifier:email,password})});
+ const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||d.msg||"SUPABASE_SIGN_IN_FAILED");
+ const session=d.session;if(!session?.access_token)throw new Error("SUPABASE_SIGN_IN_FAILED");
+ return {provider:"supabase",token:session.access_token,refreshToken:session.refresh_token,expiresAt:Date.now()+Number(session.expires_in||3600)*1000,email:d.user?.email||email,displayName:d.user?.user_metadata?.display_name||d.profile?.display_name||""};
 }
 async function googleCredential(credential){
  const postBody=new URLSearchParams({id_token:credential,providerId:"google.com"}).toString();
