@@ -1,10 +1,9 @@
 (() => {
 "use strict";
-// Keep Discovery as one independent Supabase API service; do not proxy it through a Cloudflare gateway.
-// Media uploads remain separate and continue through the existing R2 Media API/service directory.
+// Discovery V3 uses the unified CastDoo API. Auth remains on the retained Supabase Auth project; media bytes upload directly to Cloudflare R2.
 const CONFIG = {
-  api: "https://gpqvxqtqqsqfheecermk.supabase.co/functions/v1/castdoo-social",
-  key: "sb_publishable_E0oh5JkKpt69FrB4_1V_AQ_9uXgOgVr",
+  api: "https://fugpeyjaxilvosneiuzf.supabase.co/functions/v1/castdoo-api",
+  key: "sb_publishable_eVyq1r7UnEUrLueXXIhGDw_0R5pyo6S",
   firebaseApiKey: "AIzaSyBuNI9MYuqU341vJRiZ0liOihad_N3XkEY",
   googleClientId: "464964505379-adhjuamik8b98s9fhmg0ggpmbm6q12d9.apps.googleusercontent.com",
 };
