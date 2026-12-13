@@ -59,7 +59,8 @@ async function enterApp(profileResult=null){
  $("user-name").textContent=name;$("user-avatar").textContent=initials(name);$("composer-avatar").textContent=initials(name);
  try{const result=profileResult||await api("discovery_my_profile");state.currentProfileId=result.profile?.id||"";}catch(e){setStatus("auth-message",e.message,true);$("discovery-app").hidden=true;$("auth-gate").hidden=false;return;}
  const restored=await restoreCachedFeed();
- if(!restored)loadFeed(true).catch(e=>setStatus("feed-status",e.message,true));
+ if(restored)loadFeed(true,true).catch(e=>setStatus("feed-status",e.message,true));
+ else loadFeed(true).catch(e=>setStatus("feed-status",e.message,true));
 }
 function logout(){state.session=null;sessionStorage.removeItem("castdoo.discovery.v3.session");$("discovery-app").hidden=true;$("auth-gate").hidden=false;setStatus("auth-message","Sign in with your CastDoo account. Discovery is currently in private beta.");}
 async function signInEmail(event){
@@ -144,19 +145,21 @@ async function restoreCachedFeed(){
   if(!cached||!Array.isArray(cached.posts)||!cached.posts.length)return false;
   state.posts=cached.posts;state.cursor=cached.cursor||null;state.hasMore=!!cached.hasMore;
   renderPostCards(state.posts,false);
-  requestAnimationFrame(()=>window.scrollTo(0,Number(cached.scrollY)||0));
+  window.scrollTo(0,0);
   return true;
  }catch(_){return false;}
 }
-async function loadFeed(reset=false){
+async function loadFeed(reset=false,preserveExisting=false){
  if(state.loading){if(reset)state.pendingReset=true;return;}
  if(!reset&&(!state.hasMore||!state.cursor))return;
+ const previousCursor=state.cursor,previousHasMore=state.hasMore;
  state.loading=true;$("loading-more").hidden=false;
- if(reset){state.cursor=null;state.hasMore=true;state.posts=[];$("feed").innerHTML='<div class="skeleton-post"><i></i><div><b></b><span></span><span></span></div></div><div class="skeleton-post"><i></i><div><b></b><span></span><span></span></div></div>';setStatus("feed-status","");}
+ if(reset){state.cursor=null;state.hasMore=true;if(!preserveExisting){state.posts=[];$("feed").innerHTML='<div class="skeleton-post"><i></i><div><b></b><span></span><span></span></div></div><div class="skeleton-post"><i></i><div><b></b><span></span><span></span></div></div>';}setStatus("feed-status",preserveExisting?"Refreshing feed…":"");}
  try{
   const payload={mode:state.mode,query:state.query};if(!reset)payload.cursor=state.cursor;
   const data=await api("discovery_feed",payload),posts=Array.isArray(data.posts)?data.posts:[];
-  if(reset){state.posts=posts;renderPostCards(posts,false);}
+  if(reset&&preserveExisting){const known=new Set(posts.map(p=>p.id));state.posts=[...posts,...state.posts.filter(p=>!known.has(p.id))];renderPostCards(state.posts,false);}
+  else if(reset){state.posts=posts;renderPostCards(posts,false);}
   else{
    const known=new Set(state.posts.map(p=>p.id));const fresh=posts.filter(p=>!known.has(p.id));
    state.posts.push(...fresh);renderPostCards(fresh,true);
@@ -167,7 +170,7 @@ async function loadFeed(reset=false){
   await saveFeedCache();
   if(reset)window.scrollTo(0,0);
   if(!state.posts.length&&reset)renderEmpty();
- }catch(e){setStatus("feed-status",e.message,true);if(reset)$("feed").innerHTML='<div class="empty-feed"><h2>Could not load Discovery</h2><p>'+safe(e.message)+'</p><button id="retry-feed" type="button">Try again</button></div>';$("retry-feed")?.addEventListener("click",()=>loadFeed(true));}
+ }catch(e){if(preserveExisting){state.cursor=previousCursor;state.hasMore=previousHasMore;}setStatus("feed-status",e.message,true);if(reset&&!preserveExisting)$("feed").innerHTML='<div class="empty-feed"><h2>Could not load Discovery</h2><p>'+safe(e.message)+'</p><button id="retry-feed" type="button">Try again</button></div>';$("retry-feed")?.addEventListener("click",()=>loadFeed(true,true));}
  finally{state.loading=false;$("loading-more").hidden=true;if(state.pendingReset){state.pendingReset=false;loadFeed(true);}}
 }
 async function followCreator(profileId,button){
@@ -176,12 +179,13 @@ async function followCreator(profileId,button){
   await api(following?"unfollow":"follow",{target_profile_id:profileId});
   button.dataset.following=following?"0":"1";button.textContent=following?"Follow":"Following";button.classList.toggle("following",!following);
   state.posts.forEach(post=>{if(post.author_profile_id===profileId)post.is_following=!following;});
+  document.querySelectorAll('[data-follow="'+CSS.escape(profileId)+'"]').forEach(el=>{el.dataset.following=following?"0":"1";el.textContent=following?"Follow":"Following";el.classList.toggle("following",!following);});
   await saveFeedCache();
  }catch(e){setStatus("feed-status",e.message,true);}finally{button.disabled=false;}
 }
 async function deletePost(id){
  if(!confirm("Delete this post? This cannot be undone."))return;
- try{await api("discovery_delete_post",{post_id:id});state.posts=state.posts.filter(post=>post.id!==id);document.querySelector('[data-post-id="'+CSS.escape(id)+'"]')?.remove();await saveFeedCache();setStatus("feed-status","Post deleted.");}
+ try{await api("discovery_delete_post",{post_id:id});state.posts=state.posts.filter(post=>post.id!==id);renderPostCards(state.posts,false);await saveFeedCache();setStatus("feed-status","Post deleted.");}
  catch(e){setStatus("feed-status",e.message,true);}
 }
 async function openCreator(publicId){
@@ -268,7 +272,7 @@ function bind(){
  $("login-form").addEventListener("submit",signInEmail);
  $("publish-post").addEventListener("click",publishPost);
  $("post-body").addEventListener("input",()=>{$("character-count").textContent=$("post-body").value.length.toLocaleString()+" / 2,000";$("publish-post").disabled=!$("post-body").value.trim();});
- $("refresh-feed").addEventListener("click",()=>loadFeed(true));
+ $("refresh-feed").addEventListener("click",()=>loadFeed(true,true));
  $("profile-back").addEventListener("click",()=>history.back());
  window.addEventListener("scroll",()=>{if(state.view==="feed")saveFeedCache();},{passive:true});
  window.addEventListener("pagehide",()=>saveFeedCache());
