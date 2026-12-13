@@ -238,10 +238,10 @@ function returnToFeed(){
 
 async function publishPost(){
  const body=$("post-body").value.trim();if(!body&&!state.selectedMedia)return;
- const button=$("publish-post");button.disabled=true;button.textContent="Posting…";
+ const button=$("publish-post");button.disabled=true;button.textContent="Posting…";$("add-media").disabled=true;$("remove-media").disabled=true;
  try{const uploaded=await uploadSelectedMedia();const result=await api("discovery_create_post",{body,media_url:uploaded?.media_url||""});$("post-body").value="";$("character-count").textContent="0 / 2,000";if(result.post){state.posts.unshift({...result.post,media_url:result.post.media_url||uploaded?.media_url||null,author_profile_id:state.currentProfileId,liked_by_me:false,like_count:0,reply_count:0,is_following:false});renderPostCards(state.posts,false);window.scrollTo(0,0);await saveFeedCache();}clearComposerMedia();setStatus("feed-status","Post published.");}
  catch(e){setStatus("feed-status",e.message,true);}
- finally{button.innerHTML='Post <span>↗</span>';updateComposerState();}
+ finally{button.innerHTML='Post <span>↗</span>';$("add-media").disabled=false;$("remove-media").disabled=false;updateComposerState();}
 }
 async function likePost(id,button){
  button.disabled=true;const liked=button.classList.contains("liked");
@@ -287,7 +287,7 @@ function bind(){
  $("login-form").addEventListener("submit",signInEmail);
  $("publish-post").addEventListener("click",publishPost);
  $("add-media").addEventListener("click",()=>$("media-file").click());
- $("media-file").addEventListener("change",event=>selectComposerFile(event.target.files?.[0]));
+ $("media-file").addEventListener("change",async event=>{await deleteUploadedMedia();selectComposerFile(event.target.files?.[0]);});
  $("remove-media").addEventListener("click",async()=>{await deleteUploadedMedia();clearComposerMedia();});
  $("post-body").addEventListener("input",()=>{$("character-count").textContent=$("post-body").value.length.toLocaleString()+" / 2,000";updateComposerState();});
  $("refresh-feed").addEventListener("click",()=>loadFeed(true,true));
