@@ -245,8 +245,6 @@ async function openThread(id){
  if(!$("thread-dialog").open)$("thread-dialog").showModal();
  const postEl=document.querySelector('[data-post-id="'+CSS.escape(id)+'"]');if(postEl)$("thread-root").innerHTML=postEl.outerHTML;
  await refreshThreadReplies(id);
- if(state.threadPollTimer)clearInterval(state.threadPollTimer);
- state.threadPollTimer=setInterval(()=>{if($("thread-dialog").open)refreshThreadReplies(id);},10000);
 }
 async function sendReply(event){
  event.preventDefault();const body=$("reply-body").value.trim();if(!body||!state.activePost)return;
