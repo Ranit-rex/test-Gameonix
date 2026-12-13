@@ -53,11 +53,11 @@ async function api(action,payload={}){
  if(!r.ok)throw new Error(d.message||d.error||"Discovery request failed.");
  return d;
 }
-async function enterApp(){
+async async function enterApp(profileResult=null){
  $("auth-gate").hidden=true;$("discovery-app").hidden=false;
  const name=state.session?.displayName||state.session?.email?.split("@")[0]||"Player";state.profileName=name;
  $("user-name").textContent=name;$("user-avatar").textContent=initials(name);$("composer-avatar").textContent=initials(name);
- try{const result=await api("discovery_my_profile");state.currentProfileId=result.profile?.id||"";}catch(_){}
+ try{const result=profileResult||await api("discovery_my_profile");state.currentProfileId=result.profile?.id||"";}catch(e){setStatus("auth-message",e.message,true);$("discovery-app").hidden=true;$("auth-gate").hidden=false;return;}
  const restored=await restoreCachedFeed();
  if(!restored)loadFeed(true).catch(e=>setStatus("feed-status",e.message,true));
 }
@@ -67,7 +67,7 @@ async function signInEmail(event){
  const email=$("login-email").value.trim(),password=$("login-password").value;
  try{
   let session;try{session=await firebasePassword(email,password);}catch(_){session=await supabasePassword(email,password);}
-  storeSession(session);await api("discovery_feed",{mode:"for_you"});enterApp();
+  storeSession(session);const mine=await api("discovery_my_profile");await enterApp(mine);
  }catch(e){setStatus("auth-message",e.message,true);}finally{button.disabled=false;}
 }
 function initGoogle(){
@@ -75,7 +75,7 @@ function initGoogle(){
  state.googleInitialized=true;
  google.accounts.id.initialize({client_id:CONFIG.googleClientId,callback:async response=>{
   const button=$("google-sign-in");setStatus("auth-message","Checking your account…");
-  try{const session=await googleCredential(response.credential);storeSession(session);await api("discovery_feed",{mode:"for_you"});enterApp();}
+  try{const session=await googleCredential(response.credential);storeSession(session);const mine=await api("discovery_my_profile");await enterApp(mine);}
   catch(e){setStatus("auth-message",e.message,true);}
  }});
  google.accounts.id.renderButton($("google-sign-in"),{type:"standard",theme:"outline",size:"large",shape:"rectangular",text:"continue_with",width:320});
@@ -105,7 +105,7 @@ function observePosts(){
  const observer=new IntersectionObserver(entries=>{
   const ids=entries.filter(e=>e.isIntersecting&&e.intersectionRatio>=.45).map(e=>e.target.dataset.postId).filter(id=>id&&!state.seen.has(id));
   const fresh=[...new Set(ids)];if(!fresh.length)return;
-  fresh.forEach(id=>state.seen.add(id));api("discovery_impressions",{post_ids:fresh.slice(0,20),dwell_ms:0}).catch(()=>{});
+  fresh.forEach(id=>state.seen.add(id));
  },{threshold:[.45,.7]});
  document.querySelectorAll(".post[data-post-id]").forEach(el=>observer.observe(el));
 }
@@ -131,7 +131,7 @@ async function cacheDb(){
  });
 }
 async function saveFeedCache(){
- if(!state.session||!window.indexedDB)return;
+ if(!state.session||!window.indexedDB||state.view!=="feed")return;
  try{const db=await cacheDb(),tx=db.transaction("feeds","readwrite");
  tx.objectStore("feeds").put({key:(state.session.email||"account")+"|"+state.mode+"|"+state.query,posts:state.posts,cursor:state.cursor,hasMore:state.hasMore,mode:state.mode,query:state.query,scrollY:window.scrollY,updatedAt:Date.now()});
  }catch(_){}
@@ -298,7 +298,7 @@ async function initialise(){
  bind();
  window.addEventListener("load",initGoogle);
  if(window.google?.accounts?.id)initGoogle();
- const saved=readSession();if(saved){state.session=saved;try{await api("discovery_feed",{mode:"for_you"});enterApp();}catch(e){logout();setStatus("auth-message",e.message,true);}}
+ const saved=readSession();if(saved){state.session=saved;try{const mine=await api("discovery_my_profile");await enterApp(mine);}catch(e){logout();setStatus("auth-message",e.message,true);}}
 }
 window.addEventListener("DOMContentLoaded",initialise);
 })();
