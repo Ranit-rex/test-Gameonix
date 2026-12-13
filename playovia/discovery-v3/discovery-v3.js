@@ -1,5 +1,7 @@
 (() => {
 "use strict";
+// Keep Discovery as one independent Supabase API service; do not proxy it through a Cloudflare gateway.
+// Media uploads remain separate and continue through the existing R2 Media API/service directory.
 const CONFIG = {
   api: "https://gpqvxqtqqsqfheecermk.supabase.co/functions/v1/castdoo-social",
   key: "sb_publishable_E0oh5JkKpt69FrB4_1V_AQ_9uXgOgVr",
