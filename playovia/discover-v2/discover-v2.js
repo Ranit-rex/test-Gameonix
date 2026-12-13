@@ -15,7 +15,7 @@
   async function request(action, params={}) {
     if(!state.user) throw new Error("Sign in to continue.");
     const token=await state.user.getIdToken();
-    const response=await fetch(CONFIG.api,{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token,"apikey":CONFIG.key},body:JSON.stringify({action,...params})});
+    const response=await fetch(CONFIG.api,{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token,"apikey":CONFIG.key},body:JSON.stringify({action,...params})});
     const payload=await response.json().catch(()=>({}));
     if(!response.ok || payload.ok===false) throw new Error(payload.error || "The community request failed.");
     return payload;
@@ -148,6 +148,7 @@
     try {
       const data=await request("list_messages",{server_id:state.activeServer.id,channel_id:state.activeChannel.id,limit:60});
       state.messages=Array.isArray(data.messages)?data.messages:[];
+      status("#registry-status","R2 MESSAGES · SYNCED");
       const list=$("#message-list");
       list.innerHTML=state.messages.length?state.messages.map(message=>{
         const profile=message.profiles||{};const name=profile.username||profile.display_name||"Community member";
@@ -155,7 +156,7 @@
         return '<article class="message-item"><span class="message-avatar">'+safe(initial(name))+'</span><div class="message-content"><div class="message-meta"><strong>'+safe(name)+'</strong><time>'+safe(time)+'</time></div><div class="message-text">'+safe(message.content)+'</div></div></article>';
       }).join(""):'<p class="empty-chat">No messages yet. Start the conversation.</p>';
       list.scrollTop=list.scrollHeight;
-    } catch(error) {status("#app-message",error.message,true);}
+    } catch(error) {status("#registry-status","R2 MESSAGES · OFFLINE",true);status("#app-message",error.message,true);}
   }
   function addCategoryDialog() {
     showDialog("Create category",'<input name="name" maxlength="60" minlength="2" placeholder="Category name" required>',"Create",async form=>{
