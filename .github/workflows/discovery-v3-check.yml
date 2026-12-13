@@ -1,0 +1,36 @@
+name: Discovery V3 checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "playovia/discovery-v3/**"
+      - ".github/workflows/discovery-v3-check.yml"
+  pull_request:
+    paths:
+      - "playovia/discovery-v3/**"
+      - ".github/workflows/discovery-v3-check.yml"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Discovery V3 JavaScript syntax
+        run: node --check playovia/discovery-v3/discovery-v3.js
+      - name: Check media composer markup
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const html = fs.readFileSync('playovia/discovery-v3/index.html', 'utf8');
+          const required = ['media-file', 'add-media', 'remove-media', 'media-status', 'media-preview'];
+          const missing = required.filter(id => !html.includes('id="' + id + '"'));
+          if (missing.length) {
+            console.error('Missing Discovery V3 media controls:', missing.join(', '));
+            process.exit(1);
+          }
+          console.log('Discovery V3 media composer markup verified.');
+          NODE
