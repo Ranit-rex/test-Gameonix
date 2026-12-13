@@ -61,21 +61,21 @@
 
   <main class="main-column">
     <header class="page-header">
-      <div><span class="eyebrow">PLAYOVIA COMMUNITY</span><h1>Discovery</h1><p>Ideas, creators and conversations in one place.</p></div>
-      <button id="refresh-feed" class="icon-button" type="button" aria-label="Refresh feed" title="Refresh">↻</button>
+      <div><span class="eyebrow">PLAYOVIA COMMUNITY</span><h1 id="page-title">Discovery</h1><p id="page-description">Ideas, creators and conversations in one place.</p></div>
+      <div class="header-actions"><button id="profile-back" class="text-button" type="button" hidden>← Back to feed</button><button id="refresh-feed" class="icon-button" type="button" aria-label="Refresh feed" title="Refresh">↻</button></div>
     </header>
-    <div class="search-row">
+    <div id="search-row" class="search-row">
       <span class="search-icon">⌕</span>
       <input id="feed-search" type="search" placeholder="Search posts, people and topics" autocomplete="off">
       <button id="clear-search" type="button" hidden>Clear</button>
     </div>
-    <nav class="feed-tabs" aria-label="Feed order">
+    <nav id="feed-tabs" class="feed-tabs" aria-label="Feed order">
       <button class="feed-tab active" data-mode="for_you" type="button">For You</button>
       <button class="feed-tab" data-mode="latest" type="button">Latest</button>
       <span id="feed-mode-note">RECOMMENDED FOR YOU</span>
     </nav>
 
-    <section class="composer" aria-label="Create a post">
+    <section id="composer" class="composer" aria-label="Create a post">
       <div id="composer-avatar" class="user-avatar">P</div>
       <div class="composer-main">
         <textarea id="post-body" rows="2" maxlength="2000" placeholder="What would you like to share?"></textarea>
