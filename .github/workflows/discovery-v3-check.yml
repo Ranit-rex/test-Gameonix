@@ -37,8 +37,8 @@ jobs:
       - name: Check R2 media adapter health
         run: |
           curl --fail --silent --show-error https://castdoo-data-api.castdoo-dc.workers.dev/health | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const x=JSON.parse(s);if(x.status!=='ok'||x.storage!=='R2')process.exit(1);console.log('R2 media adapter healthy.')})"
-      - name: Check Supabase media API requires authentication
+      - name: Check unified CastDoo API media upload requires authentication
         run: |
-          status=$(curl --silent --show-error --output /tmp/discovery-media-auth.json --write-out '%{http_code}' --request POST --header 'Content-Type: image/png' --data-binary '' https://gpqvxqtqqsqfheecermk.supabase.co/functions/v1/castdoo-social/media/upload)
+          status=$(curl --silent --show-error --output /tmp/discovery-media-auth.json --write-out '%{http_code}' --request POST --header 'Content-Type: image/png' --data-binary '' https://fugpeyjaxilvosneiuzf.supabase.co/functions/v1/castdoo-api/media/upload)
           test "$status" = "401" || { cat /tmp/discovery-media-auth.json; echo "Expected 401, got $status"; exit 1; }
-          echo "Supabase media upload route rejects unauthenticated requests."
+          echo "CastDoo API media upload route rejects unauthenticated requests."
