@@ -53,7 +53,7 @@ async function api(action,payload={}){
  if(!r.ok)throw new Error(d.message||d.error||"Discovery request failed.");
  return d;
 }
-async async function enterApp(profileResult=null){
+async function enterApp(profileResult=null){
  $("auth-gate").hidden=true;$("discovery-app").hidden=false;
  const name=state.session?.displayName||state.session?.email?.split("@")[0]||"Player";state.profileName=name;
  $("user-name").textContent=name;$("user-avatar").textContent=initials(name);$("composer-avatar").textContent=initials(name);
