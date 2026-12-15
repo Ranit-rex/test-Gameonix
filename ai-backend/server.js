@@ -14,6 +14,21 @@ const rateBuckets = new Map();
 const castDooAiDeviceBuckets = new Map();
 const castDooAiRequestIds = new Map();
 const aiUsage = { total: 0, success: 0, failed: 0, byProvider: { gemini: 0, groq: 0, openrouter: 0 }, byKey: {}, recent: [], lastQuota: {}, lastQuotaByKey: {} };
+const aiLabUsage = { totalRequests: 0, successfulRequests: 0, failedRequests: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, byKey: {}, recent: [] };
+async function persistAiLabEvent(event) {
+  try { const db = getCastDooAiQuotaDatabase(); if (db) await db.collection('aiLabUsageEvents').add({ ...event, createdAt: new Date(event.at) }); }
+  catch (_) { console.warn('[Playovia AI Lab] Event persistence failed; retained in process memory only.'); }
+}
+function recordAiLabEvent(event) {
+  const key = event.provider + ':' + event.slot;
+  const bucket = aiLabUsage.byKey[key] || { provider: event.provider, slot: event.slot, requests: 0, success: 0, failed: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, latencyTotalMs: 0, lastAt: null };
+  bucket.requests++; if (event.status === 'success') bucket.success++; else bucket.failed++;
+  bucket.promptTokens += event.promptTokens || 0; bucket.completionTokens += event.completionTokens || 0; bucket.totalTokens += event.totalTokens || 0;
+  bucket.latencyTotalMs += event.latencyMs || 0; bucket.lastAt = event.at; aiLabUsage.byKey[key] = bucket;
+  aiLabUsage.totalRequests++; if (event.status === 'success') aiLabUsage.successfulRequests++; else aiLabUsage.failedRequests++;
+  aiLabUsage.promptTokens += event.promptTokens || 0; aiLabUsage.completionTokens += event.completionTokens || 0; aiLabUsage.totalTokens += event.totalTokens || 0;
+  aiLabUsage.recent.unshift(event); aiLabUsage.recent = aiLabUsage.recent.slice(0, 500); void persistAiLabEvent(event);
+}
 const trafficStats = { totalPageviews: 0, daily: new Map(), pages: new Map() };
 const gameEvents = [];
 const gameSessions = new Map();
@@ -288,7 +303,7 @@ function buildMessages(system, history, message) {
   return messages;
 }
 
-async function requestGemini(key, system, history, message, model = GEMINI_MODEL, maxOutputTokens = 700, image = null) {
+async function requestGemini(key, system, history, message, model = GEMINI_MODEL, maxOutputTokens = 700, image = null, details = false) {
   const contents = [];
   for (const item of history) {
     if (!item || !item.text) continue;
@@ -336,10 +351,10 @@ async function requestGemini(key, system, history, message, model = GEMINI_MODEL
   const parts = body?.candidates?.[0]?.content?.parts || [];
   const reply = parts.map(p => p.text || '').join('').trim();
   if (!reply) throw new Error('Gemini returned an empty response.');
-  return reply;
+  return details ? { reply, usage: body.usageMetadata || null, quota: null, statusCode: response.status } : reply;
 }
 
-async function requestOpenAICompatible(provider, key, system, history, message, slot = 1, modelOverride = null, maxTokens = 700) {
+async function requestOpenAICompatible(provider, key, system, history, message, slot = 1, modelOverride = null, maxTokens = 700, details = false) {
   const isGroq = provider === 'groq';
   const endpoint = isGroq
     ? 'https://api.groq.com/openai/v1/chat/completions'
@@ -399,14 +414,14 @@ async function requestOpenAICompatible(provider, key, system, history, message, 
   if (!response.ok) throw new Error((isGroq ? 'Groq' : 'OpenRouter') + ' request failed (' + response.status + '): ' + (body?.error?.message || 'Provider error'));
   const reply = String(body?.choices?.[0]?.message?.content || '').trim();
   if (!reply) throw new Error((isGroq ? 'Groq' : 'OpenRouter') + ' returned an empty response.');
-  return reply;
+  return details ? { reply, usage: body.usage || null, quota: aiUsage.lastQuotaByKey[provider + ':' + slot] || null, statusCode: response.status } : reply;
 }
 
-async function callProvider(provider, system, history, message, slot = 1, modelOverride = null, testMode = false, image = null) {
+async function callProvider(provider, system, history, message, slot = 1, modelOverride = null, testMode = false, image = null, details = false) {
   const key = getProviderKey(provider, slot);
   if (!key) throw new Error(provider + ' is not configured on the backend.');
-  if (provider === 'gemini') return requestGemini(key, system, history, message, modelOverride || GEMINI_MODEL, testMode ? 8 : (image ? 350 : 450), image);
-  return requestOpenAICompatible(provider, key, system, history, message, slot, modelOverride, testMode ? 8 : 700);
+  if (provider === 'gemini') return requestGemini(key, system, history, message, modelOverride || GEMINI_MODEL, testMode ? 8 : (image ? 350 : 450), image, details);
+  return requestOpenAICompatible(provider, key, system, history, message, slot, modelOverride, testMode ? 8 : 700, details);
 }
 
 
@@ -947,6 +962,21 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { provider, slot, status: 'check_failed', message: error?.name === 'TimeoutError' ? 'Provider check timed out.' : 'Provider check failed.' }, origin);
     }
   }
+  if (req.method === 'GET' && url.pathname === '/api/admin/ai-lab-stats') {
+    if (!(await verifyAdminToken(bearerToken(req)))) return send(res, 403, { error: 'Admin access required.' }, origin);
+    let recent = aiLabUsage.recent, persistence = 'memory';
+    try {
+      const db = getCastDooAiQuotaDatabase();
+      if (db) {
+        const snapshot = await db.collection('aiLabUsageEvents').orderBy('createdAt', 'desc').limit(500).get();
+        const stored = snapshot.docs.map(doc => { const data = doc.data(); return { ...data, id: data.id || doc.id, at: data.at || data.createdAt?.toDate?.().toISOString() || null }; });
+        const local = recent.filter(x => !stored.some(y => y.id === x.id));
+        recent = [...stored, ...local].sort((a,b) => String(b.at).localeCompare(String(a.at))).slice(0,500);
+        persistence = 'firestore';
+      }
+    } catch (_) { persistence = 'memory'; }
+    return send(res, 200, { ...aiLabUsage, recent, persistence, keys: { gemini: [1,2,3].map(slot => ({slot,configured:!!getProviderKey('gemini',slot)})), groq: Array.from({length:10},(_,i)=>({slot:i+1,configured:!!getProviderKey('groq',i+1)})), openrouter: [1,2,3].map(slot=>({slot,configured:!!getProviderKey('openrouter',slot)})) } }, origin);
+  }
   if (req.method === 'GET' && url.pathname === '/api/admin/ai-stats') {
     if (!process.env.FIREBASE_WEB_API_KEY) return send(res, 503, { error: 'Admin analytics is not configured: add FIREBASE_WEB_API_KEY to the Render environment.' }, origin);
     const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
@@ -981,6 +1011,36 @@ const server = http.createServer(async (req, res) => {
       }
     }
     return send(res, 200, { model: GROQ_MODEL, results }, origin);
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/lab/chat') {
+    if (!(await verifyAdminToken(bearerToken(req)))) return send(res, 403, { error: 'Admin access required for AI load testing.' }, origin);
+    try {
+      const input = await readJsonBody(req, 16384);
+      const provider = String(input.provider || '').toLowerCase(), slot = Number(input.keySlot);
+      const model = String(input.model || '').trim(), message = String(input.message || '').trim().slice(0, 4000);
+      const max = provider === 'groq' ? 10 : 3;
+      if (!['gemini','groq','openrouter'].includes(provider) || !Number.isInteger(slot) || slot < 1 || slot > max) return send(res, 400, { error: 'Choose an exact provider and key slot.' }, origin);
+      if (!getProviderKey(provider, slot)) return send(res, 404, { error: 'This exact key slot is not configured on Render.' }, origin);
+      if (!model || model.length > 200 || !/^[a-zA-Z0-9._:/-]+$/.test(model)) return send(res, 400, { error: 'Choose a valid model.' }, origin);
+      if (!message) return send(res, 400, { error: 'Enter a test prompt.' }, origin);
+      const started = Date.now(), eventId = 'lab-' + started.toString(36) + '-' + crypto.randomBytes(5).toString('hex');
+      try {
+        const result = await callProvider(provider, 'You are responding in the Playovia AI private load test. Be concise and answer the user.', [], message, slot, model, false, null, true);
+        const latencyMs = Date.now() - started, usage = result.usage || {};
+        const promptTokens = Number(usage.promptTokenCount ?? usage.prompt_tokens ?? usage.input_tokens ?? 0) || 0;
+        const completionTokens = Number(usage.candidatesTokenCount ?? usage.completion_tokens ?? usage.output_tokens ?? 0) || 0;
+        const totalTokens = Number(usage.totalTokenCount ?? usage.total_tokens ?? (promptTokens + completionTokens)) || 0;
+        const event = { id: eventId, at: new Date().toISOString(), provider, slot, model, status: 'success', statusCode: result.statusCode || 200, promptChars: message.length, promptTokens, completionTokens, totalTokens, latencyMs, error: null };
+        recordAiLabEvent(event);
+        return send(res, 200, { reply: result.reply, provider, keySlot: slot, model, usage: { promptTokens, completionTokens, totalTokens, reported: Object.keys(usage).length > 0 }, quota: result.quota, latencyMs, eventId }, origin);
+      } catch (error) {
+        const latencyMs = Date.now() - started, detail = String(error?.message || 'Provider request failed.').slice(0, 240);
+        const match = detail.match(/\\((\\d{3})\\)/), statusCode = match ? Number(match[1]) : 0;
+        recordAiLabEvent({ id: eventId, at: new Date().toISOString(), provider, slot, model, status: 'failed', statusCode, promptChars: message.length, promptTokens: 0, completionTokens: 0, totalTokens: 0, latencyMs, error: detail });
+        return send(res, 502, { error: detail, latencyMs, eventId }, origin);
+      }
+    } catch (error) { return send(res, 400, { error: String(error?.message || 'Invalid load test request.').slice(0, 180) }, origin); }
   }
 
   if (req.method !== 'POST' || url.pathname !== '/api/chat') return send(res, 404, { error: 'Not found.' }, origin);
