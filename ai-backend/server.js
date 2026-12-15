@@ -14,7 +14,7 @@ const rateBuckets = new Map();
 const castDooAiDeviceBuckets = new Map();
 const castDooAiRequestIds = new Map();
 const aiUsage = { total: 0, success: 0, failed: 0, byProvider: { gemini: 0, groq: 0, openrouter: 0 }, byKey: {}, recent: [], lastQuota: {}, lastQuotaByKey: {} };
-const aiLabUsage = { totalRequests: 0, successfulRequests: 0, failedRequests: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, byKey: {}, recent: [] };
+const aiLabUsage = { totalRequests: 0, successfulRequests: 0, failedRequests: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, rateLimitResponses: 0, byKey: {}, recent: [] };
 async function persistAiLabEvent(event) {
   try {
     const db = getCastDooAiQuotaDatabase();
@@ -25,8 +25,8 @@ async function persistAiLabEvent(event) {
     const ok = event.status === 'success';
     await Promise.all([
       db.collection('aiLabUsageEvents').add({ ...event, createdAt: new Date(event.at) }),
-      globalRef.set({ totalRequests: inc(1), successfulRequests: inc(ok ? 1 : 0), failedRequests: inc(ok ? 0 : 1), promptTokens: inc(event.promptTokens || 0), completionTokens: inc(event.completionTokens || 0), totalTokens: inc(event.totalTokens || 0), latencyTotalMs: inc(event.latencyMs || 0), updatedAt: new Date() }, { merge: true }),
-      keyRef.set({ provider: event.provider, slot: event.slot, requests: inc(1), success: inc(ok ? 1 : 0), failed: inc(ok ? 0 : 1), promptTokens: inc(event.promptTokens || 0), completionTokens: inc(event.completionTokens || 0), totalTokens: inc(event.totalTokens || 0), latencyTotalMs: inc(event.latencyMs || 0), lastAt: event.at }, { merge: true })
+      globalRef.set({ totalRequests: inc(1), successfulRequests: inc(ok ? 1 : 0), failedRequests: inc(ok ? 0 : 1), promptTokens: inc(event.promptTokens || 0), completionTokens: inc(event.completionTokens || 0), totalTokens: inc(event.totalTokens || 0), latencyTotalMs: inc(event.latencyMs || 0), rateLimitResponses: inc(event.statusCode === 429 ? 1 : 0), updatedAt: new Date() }, { merge: true }),
+      keyRef.set({ provider: event.provider, slot: event.slot, requests: inc(1), success: inc(ok ? 1 : 0), failed: inc(ok ? 0 : 1), promptTokens: inc(event.promptTokens || 0), completionTokens: inc(event.completionTokens || 0), totalTokens: inc(event.totalTokens || 0), latencyTotalMs: inc(event.latencyMs || 0), rateLimitResponses: inc(event.statusCode === 429 ? 1 : 0), lastAt: event.at }, { merge: true })
     ]);
   } catch (_) { console.warn('[Playovia AI Lab] Persistent stats unavailable; retaining this event in process memory.'); }
 }
@@ -37,7 +37,7 @@ function recordAiLabEvent(event) {
   bucket.promptTokens += event.promptTokens || 0; bucket.completionTokens += event.completionTokens || 0; bucket.totalTokens += event.totalTokens || 0;
   bucket.latencyTotalMs += event.latencyMs || 0; bucket.lastAt = event.at; aiLabUsage.byKey[key] = bucket;
   aiLabUsage.totalRequests++; if (event.status === 'success') aiLabUsage.successfulRequests++; else aiLabUsage.failedRequests++;
-  aiLabUsage.promptTokens += event.promptTokens || 0; aiLabUsage.completionTokens += event.completionTokens || 0; aiLabUsage.totalTokens += event.totalTokens || 0;
+  aiLabUsage.promptTokens += event.promptTokens || 0; aiLabUsage.completionTokens += event.completionTokens || 0; aiLabUsage.totalTokens += event.totalTokens || 0; if (event.statusCode === 429) aiLabUsage.rateLimitResponses++;
   aiLabUsage.recent.unshift(event); aiLabUsage.recent = aiLabUsage.recent.slice(0, 500); void persistAiLabEvent(event);
 }
 const trafficStats = { totalPageviews: 0, daily: new Map(), pages: new Map() };
