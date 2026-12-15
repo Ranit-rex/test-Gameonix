@@ -16,8 +16,19 @@ const castDooAiRequestIds = new Map();
 const aiUsage = { total: 0, success: 0, failed: 0, byProvider: { gemini: 0, groq: 0, openrouter: 0 }, byKey: {}, recent: [], lastQuota: {}, lastQuotaByKey: {} };
 const aiLabUsage = { totalRequests: 0, successfulRequests: 0, failedRequests: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, byKey: {}, recent: [] };
 async function persistAiLabEvent(event) {
-  try { const db = getCastDooAiQuotaDatabase(); if (db) await db.collection('aiLabUsageEvents').add({ ...event, createdAt: new Date(event.at) }); }
-  catch (_) { console.warn('[Playovia AI Lab] Event persistence failed; retained in process memory only.'); }
+  try {
+    const db = getCastDooAiQuotaDatabase();
+    if (!db) return;
+    const admin = require('firebase-admin'), inc = admin.firestore.FieldValue.increment;
+    const keyRef = db.collection('aiLabUsageStats').doc('key_' + event.provider + '_' + event.slot);
+    const globalRef = db.collection('aiLabUsageStats').doc('global');
+    const ok = event.status === 'success';
+    await Promise.all([
+      db.collection('aiLabUsageEvents').add({ ...event, createdAt: new Date(event.at) }),
+      globalRef.set({ totalRequests: inc(1), successfulRequests: inc(ok ? 1 : 0), failedRequests: inc(ok ? 0 : 1), promptTokens: inc(event.promptTokens || 0), completionTokens: inc(event.completionTokens || 0), totalTokens: inc(event.totalTokens || 0), latencyTotalMs: inc(event.latencyMs || 0), updatedAt: new Date() }, { merge: true }),
+      keyRef.set({ provider: event.provider, slot: event.slot, requests: inc(1), success: inc(ok ? 1 : 0), failed: inc(ok ? 0 : 1), promptTokens: inc(event.promptTokens || 0), completionTokens: inc(event.completionTokens || 0), totalTokens: inc(event.totalTokens || 0), latencyTotalMs: inc(event.latencyMs || 0), lastAt: event.at }, { merge: true })
+    ]);
+  } catch (_) { console.warn('[Playovia AI Lab] Persistent stats unavailable; retaining this event in process memory.'); }
 }
 function recordAiLabEvent(event) {
   const key = event.provider + ':' + event.slot;
@@ -964,18 +975,26 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'GET' && url.pathname === '/api/admin/ai-lab-stats') {
     if (!(await verifyAdminToken(bearerToken(req)))) return send(res, 403, { error: 'Admin access required.' }, origin);
-    let recent = aiLabUsage.recent, persistence = 'memory';
+    let recent = aiLabUsage.recent, persistence = 'memory', totals = {}, byKey = aiLabUsage.byKey;
     try {
       const db = getCastDooAiQuotaDatabase();
       if (db) {
-        const snapshot = await db.collection('aiLabUsageEvents').orderBy('createdAt', 'desc').limit(500).get();
-        const stored = snapshot.docs.map(doc => { const data = doc.data(); return { ...data, id: data.id || doc.id, at: data.at || data.createdAt?.toDate?.().toISOString() || null }; });
+        const [events, aggregates] = await Promise.all([
+          db.collection('aiLabUsageEvents').orderBy('createdAt', 'desc').limit(500).get(),
+          db.collection('aiLabUsageStats').get()
+        ]);
+        const stored = events.docs.map(doc => { const data = doc.data(); return { ...data, id: data.id || doc.id, at: data.at || data.createdAt?.toDate?.().toISOString() || null }; });
         const local = recent.filter(x => !stored.some(y => y.id === x.id));
         recent = [...stored, ...local].sort((a,b) => String(b.at).localeCompare(String(a.at))).slice(0,500);
+        for (const doc of aggregates.docs) {
+          const data = doc.data();
+          if (doc.id === 'global') totals = data;
+          else if (doc.id.startsWith('key_')) byKey[doc.id.slice(4).replace(/_(\\d+)$/, ':$1')] = data;
+        }
         persistence = 'firestore';
       }
     } catch (_) { persistence = 'memory'; }
-    return send(res, 200, { ...aiLabUsage, recent, persistence, keys: { gemini: [1,2,3].map(slot => ({slot,configured:!!getProviderKey('gemini',slot)})), groq: Array.from({length:10},(_,i)=>({slot:i+1,configured:!!getProviderKey('groq',i+1)})), openrouter: [1,2,3].map(slot=>({slot,configured:!!getProviderKey('openrouter',slot)})) } }, origin);
+    return send(res, 200, { ...aiLabUsage, ...totals, byKey, recent, persistence, keys: { gemini: [1,2,3].map(slot => ({slot,configured:!!getProviderKey('gemini',slot)})), groq: Array.from({length:10},(_,i)=>({slot:i+1,configured:!!getProviderKey('groq',i+1)})), openrouter: [1,2,3].map(slot=>({slot,configured:!!getProviderKey('openrouter',slot)})) } }, origin);
   }
   if (req.method === 'GET' && url.pathname === '/api/admin/ai-stats') {
     if (!process.env.FIREBASE_WEB_API_KEY) return send(res, 503, { error: 'Admin analytics is not configured: add FIREBASE_WEB_API_KEY to the Render environment.' }, origin);
